@@ -1,0 +1,114 @@
+# LastPair mimari kararları
+
+**Durum** · 16 Aralık 2026 tarihli taslak. [Yol haritası](../ROADMAP.md) kapsamı ve kabul testlerini tanımlar. Bu belgede hedef olarak geçen bileşenler henüz geliştirilmedi.
+
+## Çalışan sürüm
+
+| Parça | Bugünkü davranış |
+| --- | --- |
+| [V2 şeması](../src/main/resources/db/migration/V2__multiple_pairs_per_drop.sql) | Bir satışta 1–100 çift bulunabilir. Aynı satış ve alıcı için en fazla bir rezervasyon saklanır. |
+| [InventoryService](../src/main/java/dev/lastpair/inventory/InventoryService.java) | Stok düşmeden önce mevcut rezervasyonu kontrol eder. `find` satış ve tüm kazananları tek sorguda okur. |
+| [SimulationService](../src/main/java/dev/lastpair/simulation/SimulationService.java) | Başarı sayısını, kalan stoğu ve kazananların kimliklerini veritabanıyla karşılaştırır. |
+| [Controller](../src/main/java/dev/lastpair/LastPairController.java) | Satış ve simülasyon istekleri isteğe bağlı `stock` parametresini kabul eder. Varsayılan değer 1. |
+
+## 1. Uygulama sınırı
+
+**Öneri** · Java 21 ve Spring Boot ile modüler monolit. Tek bir backend dağıtılır. Modüller işlevlerine göre paketlenir. PostgreSQL stok ve rezervasyonların kalıcı kaynağıdır. H2 hızlı yerel denemeler içindir.
+
+Stok düşümü ve rezervasyon kaydı aynı işlemde tamamlanmalı. İkisini tek veritabanında tutarak hata anında birlikte geri alabiliriz. Aynı satıştaki alıcılar bir stok satırını paylaşır. Yoğun talepte bu satırdaki bekleme süresi artabilir. Bu maliyeti yük testinde ölçeriz.
+
+### Portföy sürümünde hedeflenen yapı
+
+```mermaid
+flowchart LR
+    UI["React operasyon paneli"] --> API["HTTP API"]
+    K6["Yerel k6 istemcileri"] --> API
+    subgraph APP["Spring Boot"]
+        API --> SIM["Simülasyon"]
+        API --> INV["Stok ve rezervasyon"]
+        SIM --> INV
+        API --> PAY["Ödeme simülatörü"]
+        PAY --> ORD["Sipariş"]
+        ORD --> INV
+        EXP["Süre kontrolü"] --> INV
+    end
+    INV --> DB[("PostgreSQL")]
+    ORD --> DB
+    PROM["Prometheus"] -->|Metrikler| APP
+    GRAF["Grafana"] --> PROM
+```
+
+| Modül | Sorumluluğu |
+| --- | --- |
+| `inventory` | Satışı açar. Stok sayısını ve rezervasyon durumunu değiştirir. Diğer modüller stok tablosunu doğrudan güncellemez. |
+| `simulation` | Kurgusal alıcıları aynı anda başlatır. Gerçek rezervasyon metodunu çağırır, sonuçları veritabanıyla karşılaştırır. |
+| `orders` | Geçerli bir rezervasyonu onaylar, siparişi oluşturur ve işlenmiş ödeme bildirimlerini kaydeder. |
+| `payments` | Başarı, ret, gecikme ve tekrar bildirimleri üretir. Gerçek ödeme bilgisi kullanmaz. |
+| `web` | Operatörün deney ayarlarını alır. Sonuçları API'den okur. Kazananları kendisi hesaplamaz. |
+
+## 2. Üç çift için veri modeli ve işlem sırası
+
+**Uygulandı** · [V1](../src/main/resources/db/migration/V1__drops_and_reservations.sql) değişmeden kalır. V2, eski satışların başlangıç stoğunu 1 olarak doldurur, kalan stoğu ve alıcı kayıtlarını korur. [MigrationTest](../src/test/java/dev/lastpair/MigrationTest.java) hem boş şemayı hem de V1'den geçişi sınar.
+
+| Tablo | Alanlar ve kısıtlar |
+| --- | --- |
+| `drops` | `id` birincil anahtar. `sku`, `initial_stock`, `available`, `created_at`. Başlangıç stoğu 1-100 arasında, kalan stok 0 ile başlangıç stoğu arasında. |
+| `reservations` | `id` birincil anahtar. `drop_id` dış anahtar, `buyer_id`, `reserved_at`. Aynı satış ve alıcı için `UNIQUE(drop_id, buyer_id)`. V2, eski kayıtlara da kimlik atar. |
+
+`find` içindeki `LEFT JOIN` henüz rezervasyon almamış satışları da getirir. Her dolu `buyer_id` değeri aynı satışın `winningBuyerIds` listesine eklenir.
+
+### İki isteğin aynı alıcıdan geldiği örnek
+
+Başlangıç stoğu 3 olsun. Ayşe'nin telefonu aynı isteği iki kez gönderiyor. Her iki istek de ilk rezervasyonun kimliğini dönmeli. Son stok 2 olmalı.
+
+1. İşlemi başlat. Satış kaydını `SELECT ... FOR UPDATE` ile kilitle. Kayıt yoksa 404 dön.
+2. Aynı satışta bu alıcının kaydı varsa onu dön. Stok değişmez.
+3. Kayıt yoksa `UPDATE ... WHERE id = ? AND available > 0` uygula. Etkilenen satır sayısı sıfırsa 409 dön.
+4. Yeni rezervasyonu ekle. Stok düşümü ve ekleme birlikte kaydedilsin. Hata ikisini de geri alsın.
+5. Bekleyen ikinci istek kilidi alınca ilk kaydı görür. Farklı satışlar birbirinin satır kilidini beklemez.
+
+Bu sıra anlaşılır ve tekrarlanabilir. Aynı satışın taleplerini sıraya koyduğu için bir maliyeti var. Kilitleme yöntemini değiştirmeden önce PostgreSQL üzerinde karşılaştırmalı ölçüm yap. Uygulamanın simülasyon kilidi, stok tutarlılığının bir parçası değildir.
+
+### Çalışan API
+
+| İstek | Davranış |
+| --- | --- |
+| `POST /api/drops?stock=3` | Stok verilmezse 1. Yanıt 201, yeni `initialStock` alanı ve `available`. |
+| `PUT /api/drops/{id}/reservations/{buyerId}` | İlk başarı ve tekrarı 200 ile aynı `reservationId` değerini döner. Diğer alıcılar için stok yoksa 409. |
+| `GET /api/drops/{id}` | `winningBuyerIds` listesi eklenir. Tek çiftlik satışta eski `winningBuyerId` alanı korunur. Çok çiftli satışta bu alan null olur. |
+| `POST /api/simulations?buyers=500&stock=3` | 2-500 farklı alıcı, 1-100 çift. `winnerNumbers` listesi eklenir. Tek çiftte eski `winnerNumber` korunur. Çok çiftte tekil alan null olur. |
+
+Alıcı sayısı `B`, stok `S` olsun. Her alıcının bir kez denediği yeni satışta beklenen başarı sayısı `min(B, S)`. Başarılı alıcı kimlikleri kümesi, kayıtlı alıcılar kümesiyle aynı olmalı. Kalan stok `S - min(B, S)`. Tekrar denemesi içeren testlerde başarılı HTTP yanıtlarını saymak yanıltır. Benzersiz rezervasyonları say.
+
+## 3. Süre ve sanal ödeme
+
+**Sprint 3-4 önerisi** · Rezervasyon varsayılan olarak beş dakika geçerli. Demo süresi yapılandırılabilir. Testlerde uygulamanın saatini kontrol ederek beklemeden süreyi ilerlet.
+
+| Başlangıç | Olay | Son durum | Stok değişimi |
+| --- | --- | --- | --- |
+| Kayıt yok | Başarılı ayırma | `HELD` | -1 |
+| `HELD` | Süre dolmadan ödeme başarılı | `PAID` | 0 |
+| `HELD` | İptal veya kesin ödeme reddi | `CANCELLED` | +1 |
+| `HELD` | Süre doldu | `EXPIRED` | +1 |
+| Herhangi bir son durum | Aynı bildirim tekrar geldi | Değişmez | 0 |
+
+Her zaman **başlangıç stoğu = satılabilir çiftler + aktif rezervasyonlar + ödenmiş çiftler**. İptal ve zaman aşımı kayıtları geçmişte kalır. İlk sürümde aynı satışta aynı alıcıya ikinci rezervasyon açılmaz. Başka bir alıcı boşalan stoğu alabilir.
+
+Ödeme, iptal ve süre kontrolü aynı sırayla önce satışı, sonra rezervasyonu kilitler. Karar anı kilit alındıktan sonraki zamandır. Zaman bitişe eşit veya daha geç ise süre dolumu önceliklidir. Geç bir ödeme başarısı kaydedilir ve inceleme için işaretlenir. Stok geri alınmaz, yeni sipariş açılmaz.
+
+Ödeme olayının kimliği ve siparişin rezervasyon kimliği ayrı ayrı benzersiz olmalı. Böylece aynı bildirimin tekrarı ve aynı ödeme için farklı kimlikle gelen bildirimler tek siparişle sonuçlanır. Sipariş kaydı ve durum değişikliği tek işlemde tamamlanır.
+
+## 4. Deney ve ölçüm
+
+- **Mevcut simülasyon** tek satış için uygulama içinde 500 görevi aynı anda başlatır. Tek çiftlik test servisi doğrudan çağırır. Üç çiftlik test bir HTTP isteğiyle simülasyonu başlatır. Bağlantı havuzunun üst sınırı 12.
+- **Planlanan HTTP yük testi** için yerel k6 senaryosu bir satış açar. Her sanal alıcı kendi kimliğiyle doğrudan rezervasyon adresine bir kez PUT gönderir. Simülasyon adresine 500 kez istek göndermek 500 farklı satış oluşturur.
+- **Koşu raporu** kullanılan sürümü, başlangıç stoğunu, istemci sayısını, makineyi, bağlantı havuzunu, koşu sayısını ve p95 gecikmeyi içersin. 409 yanıtlarını stok tükenmesi olarak ayrıca say. Zaman aşımı, diğer beklenmeyen yanıtlar ve 5xx hatalarını gizleme. Son sayımı veritabanından yap.
+
+## 5. Sonraki mimari kararları ne tetikler?
+
+| Seçenek | Ne zaman değerlendireceğiz? |
+| --- | --- |
+| Redis | Katalog okuması ölçülmüş bir darboğaz olursa. Stok kararı PostgreSQL'de kalır. |
+| Kafka ve outbox | Sipariş sonrası bildirim veya analiz ayrı çalışmalı ve bir kesintiden sonra kaçırdığı olayları işlemeli ise. İlk aday bildirim modülü. |
+| Kubernetes ve Terraform | İki uygulama örneğini tekrarlanabilir şekilde dağıtma, birini durdurma ve geri dönüş gösterisi kapsamdayken. Önce yerel Compose kurulumu çalışmalı. |
+| Python ve yapay zekâ | Doğru yanıtı bilinen koşu raporları hazır olduğunda. Asistan salt okunur verilerden “Kaç alıcı stok yüzünden reddedildi?” sorusuna koşu kimliği ve sayılarla yanıt versin. Kanıt yoksa neden uydurmasın. |

@@ -1,0 +1,81 @@
+package dev.lastpair;
+
+import java.util.UUID;
+import javax.sql.DataSource;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class MigrationTest {
+    @Autowired DataSource dataSource;
+    @Autowired JdbcClient db;
+
+    private final String schema = "fixture_" + UUID.randomUUID().toString().replace("-", "");
+    private final String drops = schema + ".drops";
+    private final String reservations = schema + ".reservations";
+
+    @BeforeEach
+    void createFixture() {
+        db.sql("CREATE SCHEMA " + schema).update();
+    }
+
+    @AfterEach
+    void removeFixture() {
+        db.sql("DROP SCHEMA " + schema + " CASCADE").update();
+    }
+
+    private void migrateTo(String version) {
+        Flyway.configure().dataSource(dataSource).schemas(schema).target(version).load().migrate();
+    }
+
+    @Test
+    void emptySchemaSupportsMultiplePairsAndEnforcesLimits() {
+        migrateTo("2");
+        UUID id = UUID.randomUUID();
+        db.sql("INSERT INTO " + drops + " (id, sku, initial_stock, available) VALUES (?, 'LP-01-42', 3, 3)")
+                .param(id).update();
+        for (int invalid : new int[] {-1, 4}) {
+            assertThrows(DataIntegrityViolationException.class, () ->
+                    db.sql("UPDATE " + drops + " SET available = ? WHERE id = ?").params(invalid, id).update());
+        }
+
+        UUID buyer = UUID.randomUUID();
+        String insert = "INSERT INTO " + reservations + " (id, drop_id, buyer_id) VALUES (?, ?, ?)";
+        db.sql(insert).params(UUID.randomUUID(), id, buyer).update();
+        db.sql(insert).params(UUID.randomUUID(), id, UUID.randomUUID()).update();
+        assertThrows(DataIntegrityViolationException.class, () ->
+                db.sql(insert).params(UUID.randomUUID(), id, buyer).update());
+    }
+
+    @Test
+    void migrationPreservesOpenAndReservedV1Drops() {
+        migrateTo("1");
+        UUID open = UUID.randomUUID();
+        UUID sold = UUID.randomUUID();
+        UUID buyer = UUID.randomUUID();
+        db.sql("INSERT INTO " + drops + " (id, sku, available) VALUES (?, ?, 1), (?, ?, 0)")
+                .params(open, "LP-01-42", sold, "LP-01-42").update();
+        db.sql("INSERT INTO " + reservations + " (drop_id, buyer_id) VALUES (?, ?)")
+                .params(sold, buyer).update();
+
+        migrateTo("2");
+
+        assertEquals(2, db.sql("SELECT count(*) FROM " + drops + " WHERE initial_stock = 1")
+                .query(Integer.class).single());
+        String available = "SELECT available FROM " + drops + " WHERE id = ?";
+        assertEquals(1, db.sql(available).param(open).query(Integer.class).single());
+        assertEquals(0, db.sql(available).param(sold).query(Integer.class).single());
+        assertEquals(buyer, db.sql("SELECT buyer_id FROM " + reservations
+                + " WHERE drop_id = ? AND id IS NOT NULL")
+                .param(sold).query(UUID.class).single());
+    }
+}

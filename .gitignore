@@ -1,0 +1,11 @@
+/target/
+/.idea/
+*.iml
+/.vscode/*
+!/.vscode/tasks.json
+!/.vscode/extensions.json
+*.log
+.env
+.local/
+.DS_Store
+Thumbs.db

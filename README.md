@@ -1,0 +1,103 @@
+# LastPair
+
+Bir mağazada 42 numara üç çift ayakkabı kaldı. Aynı anda 500 farklı kişi almak istediğinde tam üç kişi rezervasyon yapabilmeli. Bir kazanan isteğini tekrarlarsa aynı rezervasyonu almalı ve stok tekrar azalmamalı.
+
+Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arasında seçilebilir. Stok belirtilmezse satış bir çiftle başlar. Sepet, süreli rezervasyon, ödeme ve web arayüzü henüz yok.
+
+[Ürün kapsamı ve sprint planı](ROADMAP.md) · [Mimari kararlar ve veri modeli](docs/ARCHITECTURE.md)
+
+## VS Code ile ilk deneme
+
+1. VS Code'da `pom.xml` dosyasını içeren **LastPair** klasörünü aç.
+2. **Ctrl+Shift+B** ile testleri çalıştır. İlk çalıştırmada Maven bağımlılıkları indirir. Testler geçince terminalde `BUILD SUCCESS` görürsün.
+3. **Terminal > Run Task** menüsünden **LastPair: API başlat** görevini seç. `Started LastPairApplication` satırını bekle.
+4. Aynı menüde **LastPair: 500 alıcıyı dene** görevini çalıştır. Beklenen değerler `reserved=1`, `soldOut=499`, `available=0` ve `verified=true`. Kazanan numarası ve süre değişebilir.
+5. Sunucuyu durdurmak için API terminalinde **Ctrl+C** kullan.
+
+Windows PowerShell'den de çalıştırabilirsin. JDK 21 ve Maven 3.9 gerekiyor. Windows komut dosyası bu bilgisayardaki yerel JDK 21'i bulursa yalnızca kendi oturumu için seçer.
+
+```powershell
+.\lastpair.cmd test
+.\lastpair.cmd run
+```
+
+API açıkken ikinci bir terminalde önce varsayılan tek çifti, sonra üç çifti dene.
+
+```powershell
+.\lastpair.cmd demo
+$api = 'http://127.0.0.1:8091/api'
+$result = Invoke-RestMethod -Method Post -Uri "$api/simulations?buyers=500&stock=3"
+$result | ConvertTo-Json -Depth 4
+Invoke-RestMethod -Uri "$api/drops/$($result.drop.id)"
+```
+
+H2 ve PostgreSQL 15.6 üzerinde doğrulanan sonuçlar aşağıda. Kazanan numaraları ve süre her koşuda değişebilir.
+
+| Başlangıç | Alıcı | `reserved` | `soldOut` | `drop.available` | `verified` |
+| --- | --- | --- | --- | --- | --- |
+| 1 çift | 500 | 1 | 499 | 0 | true |
+| 3 çift | 500 | 3 | 497 | 0 | true |
+| 3 çift | 2 | 2 | 0 | 1 | true |
+
+Standart Maven komutları `mvn verify` ve `mvn spring-boot:run`. Varsayılan H2 veritabanı uygulama kapanınca sıfırlanır. Servis yalnızca bu bilgisayarda 127.0.0.1 adresinde 8091 portunu dinler. Kök adreste bir web sayfası bulunmaz.
+
+## İlk kod okuması
+
+1. [V1](src/main/resources/db/migration/V1__drops_and_reservations.sql) tek çiftlik ilk şemayı kurar. [V2](src/main/resources/db/migration/V2__multiple_pairs_per_drop.sql) eski satışları korur ve aynı satışta her alıcıya en fazla bir rezervasyon hakkı verir.
+2. [InventoryService](src/main/java/dev/lastpair/inventory/InventoryService.java) içindeki `reserve` metodunda stok düşümünü incele.
+3. [ReservationTest](src/test/java/dev/lastpair/ReservationTest.java) içinde `oneWinnerWithFiveHundredBuyers` ve `threeWinnersWithFiveHundredBuyers` testlerini karşılaştır. İkisi de veritabanını ayrıca kontrol eder.
+4. [SimulationService](src/main/java/dev/lastpair/simulation/SimulationService.java) Java sanal iş parçacıklarını aynı anda serbest bırakır. Her biri rezervasyon servisini çağırır. Bu, tek bir HTTP isteği içindeki 500 işlemi sınar. Ağ üzerinde 500 ayrı istemcinin yükünü ölçmez.
+
+```sql
+UPDATE drops
+SET available = available - 1
+WHERE id = ? AND available > 0;
+```
+
+`reserve` önce satış satırını `SELECT ... FOR UPDATE` ile kilitler. Aynı satışta bu alıcıya ait bir kayıt varsa mevcut `reservationId` döner. Yeni alıcı için yukarıdaki sorgu bir satırı değiştirirse rezervasyon eklenir. Sıfır satır değişirse stok tükenmiştir. Stok düşümü ve rezervasyon kaydı tek transaction içinde yapılır. Kayıt başarısız olursa stok geri gelir.
+
+## API
+
+| Yöntem | Adres | Sonuç |
+| --- | --- | --- |
+| POST | `/api/drops?stock=3` | Satış oluşturur ve 201 döner. |
+| GET | `/api/drops/{id}` | `initialStock`, `available` ve `winningBuyerIds` alanlarını döner. |
+| PUT | `/api/drops/{id}/reservations/{buyerId}` | Başarı ve tekrarı aynı `reservationId` ile 200 döner. Stok bittiyse yeni alıcı 409 alır. |
+| POST | `/api/simulations?buyers=500&stock=3` | 2–500 farklı alıcıyı yarıştırır ve `winnerNumbers` listesini döner. Başka bir simülasyon çalışıyorsa 429 döner. |
+
+Her iki POST adresinde de `stock` isteğe bağlıdır. 1–100 aralığı dışında kalan veya kesirli değerler 400 döner. Tek çiftlik satışlarda `winningBuyerId` ve `winnerNumber` alanları korunur. Çok çiftli satışlarda bu alanlar `null` olur.
+
+Kimlikler UUID biçimindedir. API kimlik doğrulaması yapmaz. Bu sürümü yerelde ve kurgusal verilerle kullan.
+
+### İki istekle tekrar deneyi
+
+API açıkken bu bloğu PowerShell'e yapıştır. Aynı alıcı iki kez `RESERVED` ve aynı `reservationId` değerini alır. Son sorguda iki çift kalır.
+
+```powershell
+$api = 'http://127.0.0.1:8091/api'
+$drop = Invoke-RestMethod -Method Post -Uri "$api/drops?stock=3"
+$buyer = [guid]::NewGuid()
+$uri = "$api/drops/$($drop.id)/reservations/$buyer"
+Invoke-RestMethod -Method Put -Uri $uri
+Invoke-RestMethod -Method Put -Uri $uri
+Invoke-RestMethod -Uri "$api/drops/$($drop.id)"
+```
+
+## İsteğe bağlı PostgreSQL
+
+Docker Desktop çalışırken boş bir PowerShell oturumunda aşağıdaki komutları kullan. Compose yalnızca veritabanını başlatır. Veriler Docker biriminde kalır. Aynı birimi kullandığın sürece aynı yerel parolayı kullan. Parolayı repoya yazma.
+
+```powershell
+$env:DB_PASSWORD = Read-Host 'Yerel deneme veritabanı parolası'
+docker compose up -d --wait
+$env:JDBC_URL = 'jdbc:postgresql://127.0.0.1:55432/lastpair'
+$env:DB_USER = 'lastpair'
+.\lastpair.cmd test
+.\lastpair.cmd run
+```
+
+Durdurmak için önce API terminalinde Ctrl+C, ardından aynı terminalde `docker compose down` kullan. H2'ye dönmek için yeni bir terminal aç. Testler satış kayıtları oluşturduğu için ayrı bir geliştirme veritabanı kullan. [MigrationTest](src/test/java/dev/lastpair/MigrationTest.java) geçici test şemaları oluşturup kaldırır. PostgreSQL kullanıcısının bu veritabanında şema oluşturma yetkisi olmalı.
+
+## VS Code'daki Codex ile başla
+
+> InventoryService.reserve metodunu üç çiftlik bir satışta aynı alıcının iki kez istek gönderdiği örnekle açıkla. concurrentRetriesShareOneReservationWhileStockRemains testinde on başarılı yanıtın nasıl tek rezervasyona karşılık geldiğini göster.

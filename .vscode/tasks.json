@@ -1,0 +1,75 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "LastPair: Testleri çalıştır",
+      "type": "shell",
+      "command": "mvn verify",
+      "windows": {
+        "command": ".\\lastpair.cmd test",
+        "options": {
+          "shell": {
+            "executable": "cmd.exe",
+            "args": [
+              "/d",
+              "/c"
+            ]
+          }
+        }
+      },
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "LastPair: API başlat",
+      "type": "shell",
+      "command": "mvn spring-boot:run",
+      "windows": {
+        "command": ".\\lastpair.cmd run",
+        "options": {
+          "shell": {
+            "executable": "cmd.exe",
+            "args": [
+              "/d",
+              "/c"
+            ]
+          }
+        }
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "LastPair: 500 alıcıyı dene",
+      "type": "shell",
+      "command": "curl -fsS -X POST \"http://127.0.0.1:8091/api/simulations?buyers=500\"",
+      "windows": {
+        "command": ".\\lastpair.cmd demo",
+        "options": {
+          "shell": {
+            "executable": "cmd.exe",
+            "args": [
+              "/d",
+              "/c"
+            ]
+          }
+        }
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "problemMatcher": []
+    }
+  ]
+}
