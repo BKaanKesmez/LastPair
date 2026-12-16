@@ -98,6 +98,27 @@ $env:DB_USER = 'lastpair'
 
 Durdurmak için önce API terminalinde Ctrl+C, ardından aynı terminalde `docker compose down` kullan. H2'ye dönmek için yeni bir terminal aç. Testler satış kayıtları oluşturduğu için ayrı bir geliştirme veritabanı kullan. [MigrationTest](src/test/java/dev/lastpair/MigrationTest.java) geçici test şemaları oluşturup kaldırır. PostgreSQL kullanıcısının bu veritabanında şema oluşturma yetkisi olmalı.
 
+## GitHub Actions ile otomatik testler
+
+[LastPair CI](.github/workflows/ci.yml), değişikliklerin derlenebildiğini ve testlerin geçtiğini kontrol eder. Buna sürekli entegrasyon (CI) denir. İş akışı GitHub'a gönderildiğinde `main` dalına yapılan her push ve `main` hedefli pull request için çalışır. Ayrıca **Actions → LastPair CI → Run workflow** ile elle başlatılabilir.
+
+İş akışındaki `matrix` aynı komutu Java 21 ile iki ayrı ortamda çalıştırır. Birinde hata olsa bile diğeri tamamlanır.
+
+| İş | Bağlantı | Test raporu |
+| --- | --- | --- |
+| `Java 21 / h2` | Uygulamanın varsayılan bellek içi H2 veritabanı | `surefire-h2` |
+| `Java 21 / postgresql` | [Compose](compose.yaml) ile o çalıştırmaya özel PostgreSQL 17 | `surefire-postgresql` |
+
+```sh
+mvn --batch-mode --no-transfer-progress -DfailIfNoTests=true verify
+```
+
+`verify` uygulamayı derler, testleri çalıştırır ve paketi oluşturur. `-DfailIfNoTests=true` hiç test bulunamazsa çalıştırmayı başarısız sayar. [connectsToExpectedDatabase](src/test/java/dev/lastpair/MigrationTest.java) bağlantının hangi veritabanına açıldığını kontrol eder. Böylece PostgreSQL ayarı eksik olduğu için iki işin de H2 kullanması fark edilir.
+
+PostgreSQL işi her çalıştırmada geçici parola üretir, günlükte gizler ve testler bittiğinde kendine ait konteyneri ve veri birimini kaldırır. GitHub'a veritabanı parolası eklemek gerekmez.
+
+Bir test başarısızsa **Actions → LastPair CI** altında ilgili çalıştırmayı aç. Hata veren işte **Build and test** adımını incele. Üretilen Surefire raporlarını **Artifacts** bölümünden yedi gün boyunca indirebilirsin. Yerelde aynı raporlar `target/surefire-reports/` klasöründedir.
+
 ## VS Code'daki Codex ile başla
 
 > InventoryService.reserve metodunu üç çiftlik bir satışta aynı alıcının iki kez istek gönderdiği örnekle açıkla. concurrentRetriesShareOneReservationWhileStockRemains testinde on başarılı yanıtın nasıl tek rezervasyona karşılık geldiğini göster.

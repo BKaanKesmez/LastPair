@@ -1,0 +1,61 @@
+name: LastPair CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Java 21 / ${{ matrix.database }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [h2, postgresql]
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test
+        shell: bash
+        env:
+          LASTPAIR_TEST_DATABASE: ${{ matrix.database }}
+        run: |
+          if [[ "$LASTPAIR_TEST_DATABASE" == "postgresql" ]]; then
+            DB_PASSWORD=$(openssl rand -hex 32)
+            echo "::add-mask::$DB_PASSWORD"
+            export DB_PASSWORD
+            export DB_USER=lastpair
+            export JDBC_URL=jdbc:postgresql://127.0.0.1:55432/lastpair
+            export COMPOSE_PROJECT_NAME="lastpair-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            trap 'docker compose down --volumes' EXIT
+            docker compose up --detach --wait --wait-timeout 90 db
+          fi
+          mvn --batch-mode --no-transfer-progress -DfailIfNoTests=true verify
+
+      - name: Save test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: surefire-${{ matrix.database }}
+          path: |
+            target/surefire-reports/TEST-*.xml
+            target/surefire-reports/*.txt
+          retention-days: 7

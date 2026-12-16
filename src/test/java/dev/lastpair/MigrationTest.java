@@ -1,5 +1,7 @@
 package dev.lastpair;
 
+import java.sql.SQLException;
+import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
 
@@ -8,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -35,6 +38,16 @@ class MigrationTest {
 
     private void migrateTo(String version) {
         Flyway.configure().dataSource(dataSource).schemas(schema).target(version).load().migrate();
+    }
+
+    @Test
+    void connectsToExpectedDatabase(@Value("${spring.datasource.url}") String jdbcUrl) throws SQLException {
+        // CI specifies its target independently so a missing JDBC_URL cannot silently fall back to H2.
+        String expected = System.getenv().getOrDefault("LASTPAIR_TEST_DATABASE", jdbcUrl.split(":", 3)[1]);
+        try (var connection = dataSource.getConnection()) {
+            String actual = connection.getMetaData().getDatabaseProductName();
+            assertEquals(expected, actual.toLowerCase(Locale.ROOT));
+        }
     }
 
     @Test

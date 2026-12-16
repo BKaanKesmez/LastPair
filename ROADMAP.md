@@ -75,3 +75,10 @@ Tahmin, haftada beş gün ve günde üç saat proje çalışmasıyla toplam **18
 ### Kabul testlerini incelemek için
 
 > ReservationTest içindeki threeWinnersWithFiveHundredBuyers testini bana Türkçe açıkla. Başarılı yanıt sayısı ile veritabanındaki benzersiz rezervasyon sayısını neden ayrı kontrol ediyoruz?
+
+## Sprint 2 çalışma listesi
+
+- [x] [GitHub Actions iş akışını](.github/workflows/ci.yml) hazırla. Java 21 ile H2 ve PostgreSQL testlerini ayrı çalıştır. Testlerin hedeflenen veritabanına bağlandığını doğrula.
+- [ ] İlk GitHub çalıştırmasında iki işin durumunu ve indirilebilir test raporlarını kontrol et.
+- [ ] React ve TypeScript panelinde alıcı ve stok sayılarını seç, sonucu göster ve kazananın isteğini tekrarla.
+- [ ] Spring Boot uygulamasını da PostgreSQL ile birlikte Compose üzerinden başlat.
