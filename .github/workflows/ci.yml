@@ -70,7 +70,16 @@ jobs:
             trap 'docker compose down --volumes' EXIT
             docker compose up --detach --wait --wait-timeout 90 db
           fi
-          mvn --batch-mode --no-transfer-progress -DfailIfNoTests=true verify
+          log=$(mktemp)
+          if ! mvn --batch-mode --no-transfer-progress -DfailIfNoTests=true verify 2>&1 | tee "$log"; then
+            # A throttled parent POM download stops Maven before it can run tests.
+            if ! grep -Eiq 'Non-resolvable parent POM.*repo\.maven\.apache\.org.*(HTTP Status|status code): 429' "$log"; then
+              exit 1
+            fi
+            echo "Maven Central returned HTTP 429. Retrying once in 60 seconds."
+            sleep 60
+            mvn --batch-mode --no-transfer-progress -U -DfailIfNoTests=true verify
+          fi
 
       - name: Save test reports
         if: ${{ !cancelled() }}
@@ -81,3 +90,20 @@ jobs:
             target/surefire-reports/TEST-*.xml
             target/surefire-reports/*.txt
           retention-days: 7
+
+  compose:
+    name: Docker Compose
+    needs: [panel, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Verify the packaged panel, API and PostgreSQL persistence
+        run: node --test scripts/test-compose.mjs

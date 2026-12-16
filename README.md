@@ -6,9 +6,29 @@ Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arası
 
 [Ürün kapsamı ve sprint planı](ROADMAP.md) · [Mimari kararlar ve veri modeli](docs/ARCHITECTURE.md)
 
+## Docker ile başlat
+
+Docker Desktop açıkken PowerShell'de proje klasörüne gir. Bu yolda bilgisayarına ayrıca Java, Maven veya Node.js kurman gerekmez. İlk çalıştırma imajları ve bağımlılıkları indirir.
+
+```powershell
+$password = Read-Host 'Yerel PostgreSQL parolası' -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
+docker compose up --build -d --wait
+```
+
+Parolayı yeni bir terminal açtığında tekrar gir. Mevcut `lastpair_data` birimini kullanıyorsan ilk kurulumdaki parolayı kullan. Parolayı proje dosyalarına yazma.
+
+`--build` güncel kodu paketler, `-d` servisleri arka planda çalıştırır, `--wait` iki servis de hazır olana kadar bekler. [Paneli aç](http://127.0.0.1:8091/) ve **Simülasyonu başlat** düğmesine bas. Üç çift için 500 alıcıdan üçünün kazanmasını bekliyoruz.
+
+- `docker compose ps` ile `app` ve `db` durumlarını gör. Başlatma hatasında `docker compose logs --tail 80 app db` ile son mesajları oku.
+- `docker compose down` servisleri kaldırır. Satışlar PostgreSQL biriminde kalır. Aynı terminalde `docker compose up -d --wait` ile yeniden açabilirsin.
+- 8091 zaten kullanılıyorsa başlatmadan önce `$env:APP_PORT = '8092'` ayarla ve [8092'yi aç](http://127.0.0.1:8092/). Veritabanının yerel portu için `DB_PORT` varsayılan olarak 55432'dir.
+
+[Dockerfile](Dockerfile) uygulamayı paketleme tarifidir. Node.js paneli derler, Maven paneli ve API'yi aynı JAR'a koyar. Son aşamada Java 21 ile bu JAR'ı içeren çalıştırılabilir paket (imaj) üretilir. [Compose](compose.yaml) uygulama ve PostgreSQL imajlarından birer çalışan örnek (konteyner) başlatır.
+
 ## Paneli çalıştır
 
-JDK 21, Maven 3.9 ve Node.js 22.18 ile denendi. 8091 portunda açık bir LastPair varsa önce o terminalde **Ctrl+C** kullan. Windows PowerShell'de proje klasöründeyken çalıştır.
+Paneli H2 ile açmak için proje klasöründe yeni bir PowerShell terminali aç. Bu yol JDK 21, Maven 3.9 ve Node.js 22.18 ile denendi. 8091 portu boş olmalı.
 
 ```powershell
 .\lastpair.cmd panel
@@ -112,13 +132,15 @@ Invoke-RestMethod -Method Put -Uri $uri
 Invoke-RestMethod -Uri "$api/drops/$($drop.id)"
 ```
 
-## İsteğe bağlı PostgreSQL
+## Yerel Java uygulamasını PostgreSQL ile çalıştır
 
-Docker Desktop çalışırken boş bir PowerShell oturumunda aşağıdaki komutları kullan. Compose yalnızca veritabanını başlatır. Veriler Docker biriminde kalır. Aynı birimi kullandığın sürece aynı yerel parolayı kullan. Parolayı repoya yazma.
+Java kodunu bilgisayarında çalıştırırken yalnızca veritabanını Docker'dan açabilirsin. Tam kurulum çalışıyorsa önce o terminalde `docker compose down` kullan. Aşağıdaki `db` seçimi sadece veritabanını başlatır. Testler için ayrı bir proje adı kullanıyoruz.
 
 ```powershell
-$env:DB_PASSWORD = Read-Host 'Yerel deneme veritabanı parolası'
-docker compose up -d --wait
+$env:COMPOSE_PROJECT_NAME = 'lastpair-dev'
+$password = Read-Host 'Yerel deneme veritabanı parolası' -AsSecureString
+$env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $password).Password
+docker compose up -d --wait db
 $env:JDBC_URL = 'jdbc:postgresql://127.0.0.1:55432/lastpair'
 $env:DB_USER = 'lastpair'
 .\lastpair.cmd test
@@ -145,6 +167,16 @@ mvn --batch-mode --no-transfer-progress -DfailIfNoTests=true verify
 `verify` uygulamayı derler, testleri çalıştırır ve paketi oluşturur. `-DfailIfNoTests=true` hiç test bulunamazsa çalıştırmayı başarısız sayar. [connectsToExpectedDatabase](src/test/java/dev/lastpair/MigrationTest.java) bağlantının hangi veritabanına açıldığını kontrol eder. Böylece PostgreSQL ayarı eksik olduğu için iki işin de H2 kullanması fark edilir.
 
 PostgreSQL işi her çalıştırmada geçici parola üretir, günlükte gizler ve testler bittiğinde kendine ait konteyneri ve veri birimini kaldırır. GitHub'a veritabanı parolası eklemek gerekmez.
+
+Maven Central, Spring Boot üst POM dosyası indirilirken HTTP 429 döndürürse iş 60 saniye sonra bir kez daha dener. Bu aşamada testler henüz başlamamıştır. Test hataları otomatik olarak tekrar denenmez.
+
+Panel ve iki Java işi geçince `Docker Compose` işi [kurulum testini](scripts/test-compose.mjs) çalıştırır. Docker Desktop ve Node.js 22 ile aynı kontrolü proje kökünde yapabilirsin.
+
+```powershell
+node --test scripts/test-compose.mjs
+```
+
+Test geçici bir parola, ayrı bir veri birimi ve boş portlar kullanır. Panelin JavaScript dosyasını HTTP üzerinden ister ve üç çift için 500 sanal alıcıyı yarıştırır. İki konteyneri yeniden oluşturduktan sonra bir kazananın isteğini tekrarlar. Aynı rezervasyon kimliğini ve PostgreSQL'de tam üç kayıt olduğunu doğrular. Sonunda kendi konteynerlerini, yerel uygulama imajını ve test birimini kaldırır.
 
 Bir test başarısızsa **Actions → LastPair CI** altında ilgili çalıştırmayı aç. Hata veren işte **Build and test** adımını incele. Üretilen Surefire raporlarını **Artifacts** bölümünden yedi gün boyunca indirebilirsin. Yerelde aynı raporlar `target/surefire-reports/` klasöründedir.
 

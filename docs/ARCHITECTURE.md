@@ -11,10 +11,19 @@
 | [SimulationService](../src/main/java/dev/lastpair/simulation/SimulationService.java) | Başarı sayısını, kalan stoğu ve kazananların kimliklerini veritabanıyla karşılaştırır. |
 | [Controller](../src/main/java/dev/lastpair/LastPairController.java) | Satış ve simülasyon istekleri isteğe bağlı `stock` parametresini kabul eder. Varsayılan değer 1. |
 | [React paneli](../web/src/App.tsx) | Kullanıcı stok ve alıcı sayılarını seçer. Panel sonuçları ve kazananları sunucudan alır. Derlenen dosyalar Spring Boot ile aynı adresten sunulur. |
+| [Docker Compose](../compose.yaml) | `app` panel ve API'yi sunar. `db` PostgreSQL 17'yi çalıştırır. Veriler `lastpair_data` biriminde tutulur. |
 
 ## 1. Uygulama sınırı
 
-**Öneri** · Java 21 ve Spring Boot ile modüler monolit. Tek bir backend dağıtılır. Modüller işlevlerine göre paketlenir. PostgreSQL stok ve rezervasyonların kalıcı kaynağıdır. H2 hızlı yerel denemeler içindir.
+Java 21 ve Spring Boot uygulaması tek bir JAR olarak çalışır. Modüller işlevlerine göre paketlenir. Doğrudan başlatılan uygulama varsayılan olarak bellek içi H2 kullanır. Compose ile çalıştırıldığında stok ve rezervasyonlar PostgreSQL'de kalır.
+
+### Compose ağı ve başlatma sırası
+
+[Dockerfile](../Dockerfile) önce paneli derler. Maven `web/dist` içeriğini JAR'ın statik kaynaklarına ekler. Son imajda Java 21 çalışma ortamı ve JAR vardır. Uygulama yönetici yetkisi olmadan çalışır.
+
+1. `db` başlar. `pg_isready` TCP üzerinden bağlantı kabul edildiğini bildirince Compose `app` servisini başlatır.
+2. Spring Boot, `jdbc:postgresql://db:5432/lastpair` ile bağlanır. Konteynerin içinde `127.0.0.1` o konteynerin kendisidir. `db` adı Compose ağındaki PostgreSQL'e gider. Bilgisayardan bağlanan istemciler ise varsayılan olarak `127.0.0.1:55432` kullanır.
+3. Flyway bekleyen geçişleri uygular. Uygulamanın sağlık kontrolü panelin ana sayfasını ister. Tarayıcı panel ve API'ye varsayılan olarak `http://127.0.0.1:8091` üzerinden erişir. `SERVER_ADDRESS=0.0.0.0` sadece konteyner içinde geçerlidir. Compose iki portu da bilgisayarın yerel adresine bağlar.
 
 Stok düşümü ve rezervasyon kaydı aynı işlemde tamamlanmalı. İkisini tek veritabanında tutarak hata anında birlikte geri alabiliriz. Aynı satıştaki alıcılar bir stok satırını paylaşır. Yoğun talepte bu satırdaki bekleme süresi artabilir. Bu maliyeti yük testinde ölçeriz.
 

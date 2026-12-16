@@ -25,7 +25,7 @@ Bu projede **satış** (drop), belirli bir ürün ve beden için ayrılan sabit 
 | Aşama | Kullanıcı ne yapabilir? |
 | --- | --- |
 | **0.1 · API** | Terminalde 1–100 çiftlik satış açabilir, aynı rezervasyonu tekrar sorgulayabilir ve aynı uygulama içinde 2–500 alıcıyı yarıştırabilir. Stok belirtilmezse bir çiftle başlar. |
-| **0.2 hedefi · Yerel panel hazır** | Tarayıcıda stok ve alıcı sayısını seçebilir, sonucu görebilir ve bir kazananın isteğini tekrarlayabilir. |
+| **0.2 hedefi · Panel ve Compose yerelde hazır** | Paneli ve API'yi PostgreSQL ile birlikte açabilir. Tarayıcıda stok ve alıcı sayısını seçebilir, sonucu görebilir ve bir kazananın isteğini tekrarlayabilir. |
 | **Portföy sürümü, 1.0** | Rezervasyonun ödenmesini, iptalini ve süresinin dolmasını canlandırabilir. Gerçek HTTP istekleriyle yerelde yük testi yapabilir ve sonuçları ölçebilir. |
 | **Sonraki deneyler** | Kanıta dayalı yapay zekâ analizini, çoklu mağaza stoklarını ve bağımsız çalışan servisleri ayrı ayrı değerlendirebilir. |
 
@@ -81,5 +81,6 @@ Tahmin, haftada beş gün ve günde üç saat proje çalışmasıyla toplam **18
 - [x] [GitHub Actions iş akışını](.github/workflows/ci.yml) hazırla. Java 21 ile H2 ve PostgreSQL testlerini ayrı çalıştır. Testlerin hedeflenen veritabanına bağlandığını doğrula.
 - [x] GitHub Actions'ta **LastPair CI #1** çalıştırmasının iki Java işi de başarılı oldu. H2 ve PostgreSQL için iki ayrı Surefire raporu yüklendi.
 - [x] [React ve TypeScript panelinde](README.md#paneli-çalıştır) alıcı ve stok sayılarını seç, sonucu göster ve kazananın isteğini tekrarla.
-- [ ] Panel değişiklikleri GitHub'a gönderildiğinde yeni `React / TypeScript` işini kontrol et.
-- [ ] Spring Boot uygulamasını da PostgreSQL ile birlikte Compose üzerinden başlat.
+- [x] **LastPair CI #2** çalıştırmasında `React / TypeScript` ve H2 geçti. PostgreSQL işinde Maven Central üst POM indirmesine HTTP 429 döndürdü. Java testleri başlayamadı.
+- [x] [Panel, Spring Boot ve PostgreSQL'i Compose ile başlat](README.md#docker-ile-başlat). Yerel kurulum testinde konteynerler yeniden oluşturulduktan sonra aynı rezervasyon döndü. PostgreSQL'de üç kayıt kaldı.
+- [ ] Sonraki GitHub Actions çalıştırmasında iki Java işi, panel ve yeni `Docker Compose` işinin sonuçlarını doğrula.
