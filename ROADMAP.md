@@ -18,14 +18,14 @@ Bu projede **satış** (drop), belirli bir ürün ve beden için ayrılan sabit 
 | 1:15-2:15 | İlk kazananın ödemesi iki kez bildirilir. İkincinin süresi dolar. Üçüncü hâlâ bekler. | 1 ödenmiş, 1 aktif, 1 satılabilir çift. Tek sipariş oluşur. |
 | 2:15-3:00 | Yeni bir alıcı boşa çıkan çifti alır. Operatör olay sırasını ve metrikleri açar. | 1 ödenmiş, 2 aktif, 0 satılabilir çift. İlk stok hâlâ 3. |
 
-İlk iki satır dördüncü haftanın demo hedefi. Son iki satır için süre yönetimi, ödeme simülasyonu ve gözlemleme aşamaları gerekli. Simülatörün işlem süresini HTTP yük testinin gecikmesi olarak sunma.
+İlk iki satır yerel panelde çalışıyor. Son iki satır için süre yönetimi, ödeme simülasyonu ve gözlemleme aşamaları gerekli. Simülatörün işlem süresini HTTP yük testinin gecikmesi olarak sunma.
 
 ## Sürüm sınırları
 
 | Aşama | Kullanıcı ne yapabilir? |
 | --- | --- |
-| **Bugün, 0.1** | Terminalde 1–100 çiftlik satış açabilir, aynı rezervasyonu tekrar sorgulayabilir ve aynı uygulama içinde 2–500 alıcıyı yarıştırabilir. Stok belirtilmezse bir çiftle başlar. |
-| **İlk gösterilebilir sürüm, 0.2** | Tarayıcıda stok ve alıcı sayısını seçebilir, sonucu görebilir ve bir kazananın isteğini tekrarlayabilir. |
+| **0.1 · API** | Terminalde 1–100 çiftlik satış açabilir, aynı rezervasyonu tekrar sorgulayabilir ve aynı uygulama içinde 2–500 alıcıyı yarıştırabilir. Stok belirtilmezse bir çiftle başlar. |
+| **0.2 hedefi · Yerel panel hazır** | Tarayıcıda stok ve alıcı sayısını seçebilir, sonucu görebilir ve bir kazananın isteğini tekrarlayabilir. |
 | **Portföy sürümü, 1.0** | Rezervasyonun ödenmesini, iptalini ve süresinin dolmasını canlandırabilir. Gerçek HTTP istekleriyle yerelde yük testi yapabilir ve sonuçları ölçebilir. |
 | **Sonraki deneyler** | Kanıta dayalı yapay zekâ analizini, çoklu mağaza stoklarını ve bağımsız çalışan servisleri ayrı ayrı değerlendirebilir. |
 
@@ -79,6 +79,7 @@ Tahmin, haftada beş gün ve günde üç saat proje çalışmasıyla toplam **18
 ## Sprint 2 çalışma listesi
 
 - [x] [GitHub Actions iş akışını](.github/workflows/ci.yml) hazırla. Java 21 ile H2 ve PostgreSQL testlerini ayrı çalıştır. Testlerin hedeflenen veritabanına bağlandığını doğrula.
-- [ ] İlk GitHub çalıştırmasında iki işin durumunu ve indirilebilir test raporlarını kontrol et.
-- [ ] React ve TypeScript panelinde alıcı ve stok sayılarını seç, sonucu göster ve kazananın isteğini tekrarla.
+- [x] GitHub Actions'ta **LastPair CI #1** çalıştırmasının iki Java işi de başarılı oldu. H2 ve PostgreSQL için iki ayrı Surefire raporu yüklendi.
+- [x] [React ve TypeScript panelinde](README.md#paneli-çalıştır) alıcı ve stok sayılarını seç, sonucu göster ve kazananın isteğini tekrarla.
+- [ ] Panel değişiklikleri GitHub'a gönderildiğinde yeni `React / TypeScript` işini kontrol et.
 - [ ] Spring Boot uygulamasını da PostgreSQL ile birlikte Compose üzerinden başlat.

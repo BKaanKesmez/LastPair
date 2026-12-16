@@ -3,6 +3,7 @@ package dev.lastpair.simulation;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -29,9 +30,10 @@ public class SimulationService {
         this.inventory = inventory;
     }
 
+    public record Winner(int buyerNumber, UUID buyerId, UUID reservationId) {}
     public record Report(Drop drop, int buyers, int reserved, int soldOut,
                          Integer winnerNumber, List<Integer> winnerNumbers,
-                         long elapsedMs, boolean verified) {}
+                         long elapsedMs, boolean verified, List<Winner> winners) {}
     public static class Busy extends RuntimeException {}
     public static class InvalidSize extends RuntimeException {}
 
@@ -76,12 +78,13 @@ public class SimulationService {
             long started = System.nanoTime();
             start.countDown();
             int reserved = 0;
-            var winners = new HashMap<UUID, Integer>();
+            var winnersByBuyer = new HashMap<UUID, Winner>();
             for (int i = 0; i < buyers; i++) {
                 Receipt receipt = attempts.get(i).get();
                 if (receipt.outcome() == RESERVED) {
                     reserved++;
-                    winners.put(receipt.buyerId(), i + 1);
+                    winnersByBuyer.put(receipt.buyerId(),
+                            new Winner(i + 1, receipt.buyerId(), receipt.reservationId()));
                 }
             }
             long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
@@ -89,11 +92,13 @@ public class SimulationService {
             int expected = Math.min(buyers, stock);
             boolean verified = stored.initialStock() == stock && reserved == expected
                     && stored.available() == stock - expected
-                    && winners.size() == reserved && stored.winningBuyerIds().size() == reserved
-                    && winners.keySet().equals(Set.copyOf(stored.winningBuyerIds()));
-            List<Integer> numbers = stored.winningBuyerIds().stream().map(winners::get).toList();
+                    && winnersByBuyer.size() == reserved && stored.winningBuyerIds().size() == reserved
+                    && winnersByBuyer.keySet().equals(Set.copyOf(stored.winningBuyerIds()));
+            List<Winner> winners = stored.winningBuyerIds().stream()
+                    .map(winnersByBuyer::get).filter(Objects::nonNull).toList();
+            List<Integer> numbers = winners.stream().map(Winner::buyerNumber).toList();
             Integer winner = stored.initialStock() == 1 && !numbers.isEmpty() ? numbers.getFirst() : null;
-            return new Report(stored, buyers, reserved, buyers - reserved, winner, numbers, elapsed, verified);
+            return new Report(stored, buyers, reserved, buyers - reserved, winner, numbers, elapsed, verified, winners);
         }
     }
 }

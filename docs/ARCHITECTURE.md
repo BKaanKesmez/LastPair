@@ -10,6 +10,7 @@
 | [InventoryService](../src/main/java/dev/lastpair/inventory/InventoryService.java) | Stok düşmeden önce mevcut rezervasyonu kontrol eder. `find` satış ve tüm kazananları tek sorguda okur. |
 | [SimulationService](../src/main/java/dev/lastpair/simulation/SimulationService.java) | Başarı sayısını, kalan stoğu ve kazananların kimliklerini veritabanıyla karşılaştırır. |
 | [Controller](../src/main/java/dev/lastpair/LastPairController.java) | Satış ve simülasyon istekleri isteğe bağlı `stock` parametresini kabul eder. Varsayılan değer 1. |
+| [React paneli](../web/src/App.tsx) | Kullanıcı stok ve alıcı sayılarını seçer. Panel sonuçları ve kazananları sunucudan alır. Derlenen dosyalar Spring Boot ile aynı adresten sunulur. |
 
 ## 1. Uygulama sınırı
 
@@ -77,6 +78,10 @@ Bu sıra anlaşılır ve tekrarlanabilir. Aynı satışın taleplerini sıraya k
 | `PUT /api/drops/{id}/reservations/{buyerId}` | İlk başarı ve tekrarı 200 ile aynı `reservationId` değerini döner. Diğer alıcılar için stok yoksa 409. |
 | `GET /api/drops/{id}` | `winningBuyerIds` listesi eklenir. Tek çiftlik satışta eski `winningBuyerId` alanı korunur. Çok çiftli satışta bu alan null olur. |
 | `POST /api/simulations?buyers=500&stock=3` | 2-500 farklı alıcı, 1-100 çift. `winnerNumbers` listesi eklenir. Tek çiftte eski `winnerNumber` korunur. Çok çiftte tekil alan null olur. |
+
+### Panelde tekrar doğrulaması
+
+Simülasyonun `winners` listesi, ilk başarılı `Receipt` nesnesinden alınan `reservationId` ve `buyerId` değerlerini alıcının simülasyondaki numarasıyla eşler. [Panelin API kodu](../web/src/api.ts) aynı satış ve alıcı için bir PUT gönderir, ardından GET ile satışı yeniden okur. Rezervasyon kimliği, stok veya kazananlar değişirse hata gösterir. Kontrol, panelin açtığı satışa dışarıdan başka alıcıların katılmadığını varsayar.
 
 Alıcı sayısı `B`, stok `S` olsun. Her alıcının bir kez denediği yeni satışta beklenen başarı sayısı `min(B, S)`. Başarılı alıcı kimlikleri kümesi, kayıtlı alıcılar kümesiyle aynı olmalı. Kalan stok `S - min(B, S)`. Tekrar denemesi içeren testlerde başarılı HTTP yanıtlarını saymak yanıltır. Benzersiz rezervasyonları say.
 

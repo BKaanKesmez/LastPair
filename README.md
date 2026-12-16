@@ -2,9 +2,38 @@
 
 Bir mağazada 42 numara üç çift ayakkabı kaldı. Aynı anda 500 farklı kişi almak istediğinde tam üç kişi rezervasyon yapabilmeli. Bir kazanan isteğini tekrarlarsa aynı rezervasyonu almalı ve stok tekrar azalmamalı.
 
-Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arasında seçilebilir. Stok belirtilmezse satış bir çiftle başlar. Sepet, süreli rezervasyon, ödeme ve web arayüzü henüz yok.
+Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arasında seçilebilir. API'ye stok gönderilmezse satış bir çiftle başlar. Yerel panelde üç çift ve 500 alıcı hazır gelir. Sepet, süreli rezervasyon ve ödeme henüz yok.
 
 [Ürün kapsamı ve sprint planı](ROADMAP.md) · [Mimari kararlar ve veri modeli](docs/ARCHITECTURE.md)
+
+## Paneli çalıştır
+
+JDK 21, Maven 3.9 ve Node.js 22.18 ile denendi. 8091 portunda açık bir LastPair varsa önce o terminalde **Ctrl+C** kullan. Windows PowerShell'de proje klasöründeyken çalıştır.
+
+```powershell
+.\lastpair.cmd panel
+```
+
+Bu komut `web` klasöründeki bağımlılıkları kilit dosyasından kurar, React ve TypeScript panelini derler ve Spring Boot'u başlatır. İlk kurulumda internet bağlantısı gerekir. `Started LastPairApplication` satırını görünce [yerel paneli aç](http://127.0.0.1:8091/).
+
+1. **Simülasyonu başlat** düğmesine bas. Üç çift ve 500 farklı alıcıyla üç turuncu kare, 497 stok yetersizliği ve sıfır kalan çift görmelisin.
+2. **Kazananlar** listesinden bir alıcı için **İsteği tekrarla** seçeneğini kullan. Panel aynı rezervasyonun döndüğünü ve stok ile kazanan listesinin değişmediğini kontrol eder.
+3. Alıcı sayısını 2, stoğu 3 yapıp tekrar başlat. Bir çift kalır. Kazananın isteğini tekrarladığında hâlâ bir çift kalmalı.
+
+### Panel geliştirme ve test
+
+Java testleri Node.js olmadan da çalışır. Maven, `web/dist` varsa paneli `target/lastpair.jar` paketine ekler. Tüm projeyi sıfırdan derlemek için proje kökünden şu adımları izle.
+
+```powershell
+Set-Location web
+npm ci --ignore-scripts
+npm test
+npm run build
+Set-Location ..
+.\lastpair.cmd test
+```
+
+Arayüzdeki değişiklikleri anında görmek için API açıkken ikinci terminalde `web` klasöründe `npm run dev` çalıştır. Vite, `/api` isteklerini 127.0.0.1 üzerindeki 8091 portuna iletir.
 
 ## VS Code ile ilk deneme
 
@@ -39,7 +68,7 @@ H2 ve PostgreSQL 15.6 üzerinde doğrulanan sonuçlar aşağıda. Kazanan numara
 | 3 çift | 500 | 3 | 497 | 0 | true |
 | 3 çift | 2 | 2 | 0 | 1 | true |
 
-Standart Maven komutları `mvn verify` ve `mvn spring-boot:run`. Varsayılan H2 veritabanı uygulama kapanınca sıfırlanır. Servis yalnızca bu bilgisayarda 127.0.0.1 adresinde 8091 portunu dinler. Kök adreste bir web sayfası bulunmaz.
+Standart Maven komutları `mvn verify` ve `mvn spring-boot:run`. Varsayılan H2 veritabanı uygulama kapanınca sıfırlanır. Servis yalnızca bu bilgisayarda 127.0.0.1 adresinde 8091 portunu dinler. `run` komutu panel derlemesini yenilemez.
 
 ## İlk kod okuması
 
@@ -63,7 +92,7 @@ WHERE id = ? AND available > 0;
 | POST | `/api/drops?stock=3` | Satış oluşturur ve 201 döner. |
 | GET | `/api/drops/{id}` | `initialStock`, `available` ve `winningBuyerIds` alanlarını döner. |
 | PUT | `/api/drops/{id}/reservations/{buyerId}` | Başarı ve tekrarı aynı `reservationId` ile 200 döner. Stok bittiyse yeni alıcı 409 alır. |
-| POST | `/api/simulations?buyers=500&stock=3` | 2–500 farklı alıcıyı yarıştırır ve `winnerNumbers` listesini döner. Başka bir simülasyon çalışıyorsa 429 döner. |
+| POST | `/api/simulations?buyers=500&stock=3` | 2–500 farklı alıcıyı yarıştırır. `winnerNumbers` yanında `winners` listesinde her kazananın `buyerNumber`, `buyerId` ve `reservationId` değerlerini verir. Başka bir simülasyon çalışıyorsa 429 döner. |
 
 Her iki POST adresinde de `stock` isteğe bağlıdır. 1–100 aralığı dışında kalan veya kesirli değerler 400 döner. Tek çiftlik satışlarda `winningBuyerId` ve `winnerNumber` alanları korunur. Çok çiftli satışlarda bu alanlar `null` olur.
 
@@ -102,7 +131,7 @@ Durdurmak için önce API terminalinde Ctrl+C, ardından aynı terminalde `docke
 
 [LastPair CI](.github/workflows/ci.yml), değişikliklerin derlenebildiğini ve testlerin geçtiğini kontrol eder. Buna sürekli entegrasyon (CI) denir. İş akışı GitHub'a gönderildiğinde `main` dalına yapılan her push ve `main` hedefli pull request için çalışır. Ayrıca **Actions → LastPair CI → Run workflow** ile elle başlatılabilir.
 
-İş akışındaki `matrix` aynı komutu Java 21 ile iki ayrı ortamda çalıştırır. Birinde hata olsa bile diğeri tamamlanır.
+Panel için `React / TypeScript` işi Node.js 22 ile `npm ci`, `npm test` ve `npm run build` çalıştırır. Java tarafında `matrix` aynı komutu Java 21 ile iki ayrı ortamda çalıştırır. Birinde hata olsa bile diğeri tamamlanır.
 
 | İş | Bağlantı | Test raporu |
 | --- | --- | --- |

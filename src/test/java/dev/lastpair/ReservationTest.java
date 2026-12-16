@@ -89,6 +89,27 @@ class ReservationTest {
     }
 
     @Test
+    void simulationWinnersKeepTheirReservationIdsOnHttpRetry() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var response = call(client, "POST", "/api/simulations?buyers=5&stock=3");
+            assertEquals(200, response.statusCode());
+            var report = json.readTree(response.body());
+            var winners = report.path("winners");
+            assertEquals(3, winners.size());
+            String path = "/api/drops/" + report.get("drop").get("id").asString();
+            for (int i = 0; i < winners.size(); i++) {
+                var winner = winners.get(i);
+                assertEquals(report.get("winnerNumbers").get(i), winner.get("buyerNumber"));
+                assertEquals(report.get("drop").get("winningBuyerIds").get(i), winner.get("buyerId"));
+                var retry = call(client, "PUT", path + "/reservations/" + winner.get("buyerId").asString());
+                assertEquals(200, retry.statusCode());
+                assertEquals(winner.get("reservationId"), json.readTree(retry.body()).get("reservationId"));
+            }
+            assertEquals(report.get("drop"), json.readTree(call(client, "GET", path).body()));
+        }
+    }
+
+    @Test
     void concurrentRetriesShareOneReservationWhileStockRemains() throws Exception {
         UUID dropId = inventory.openDrop(3).id();
         UUID buyerId = UUID.randomUUID();
