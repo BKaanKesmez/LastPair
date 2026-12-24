@@ -37,8 +37,8 @@ Paneli H2 ile açmak için proje klasöründe yeni bir PowerShell terminali aç.
 Bu komut `web` klasöründeki bağımlılıkları kilit dosyasından kurar, React ve TypeScript panelini derler ve Spring Boot'u başlatır. İlk kurulumda internet bağlantısı gerekir. `Started LastPairApplication` satırını görünce [yerel paneli aç](http://127.0.0.1:8091/).
 
 1. **Simülasyonu başlat** düğmesine bas. Üç çift ve 500 farklı alıcıyla üç turuncu kare, 497 stok yetersizliği ve sıfır kalan çift görmelisin.
-2. **Kazananlar** listesinden bir alıcı için bitiş saatinden önce **İsteği tekrarla** seçeneğini kullan. Panel aynı rezervasyonun döndüğünü, bitiş saatinin, stok ve kazanan listesinin değişmediğini kontrol eder.
-3. Alıcı sayısını 2, stoğu 3 yapıp tekrar başlat. Bir çift kalır. Bitişten önce bir kazanan için **İptal et** düğmesine bas. Güncel stok ikiye çıkar. Aynı alıcının isteğini tekrarla. İptal durumu korunur. Üstteki sayılar yarışın bittiği ana aittir.
+2. **Yarışı kazananlar** listesinden bir alıcı için bitiş saatinden önce **İsteği tekrarla** seçeneğini kullan. Panel aynı rezervasyonun döndüğünü, bitiş saatinin, stok ve kazanan listesinin değişmediğini kontrol eder.
+3. Bitişten önce bir kazanan için **İptal et** düğmesine bas. **Güncel stok** 0 / 3 değerinden 1 / 3'e çıkar. **Aktif rezervasyon** sayısı 3'ten 2'ye iner. Aynı alıcının isteğini tekrarla. İptal durumu korunur ve stok ikinci kez artmaz. Kareler ve kazananlar listesi yarışın ilk sonucunu gösterir.
 
 ### Panel geliştirme ve test
 

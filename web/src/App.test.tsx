@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from './App'
 
 const drop = { id: 'sale', initialStock: 3, available: 1, winningBuyerIds: ['a', 'b'] }
@@ -19,6 +19,10 @@ afterEach(() => {
 
 function start() {
   fireEvent.click(screen.getByRole('button', { name: 'Simülasyonu başlat' }))
+}
+
+function metric(label: string) {
+  return screen.getByText(label).nextElementSibling?.textContent
 }
 
 function simulate(response = report) {
@@ -49,8 +53,34 @@ it('shows the deadline and the current stock after the API confirms expiry', asy
   expect(screen.getAllByRole('time')[0].getAttribute('datetime')).toBe(expiresAt)
   fireEvent.click(screen.getByRole('button', {name: /Alıcı #1 için/}))
   await screen.findByText(/Süresi doldu.*3 çift/)
+  expect(metric('Güncel stok')).toBe('3 / 3')
+  expect(metric('Aktif rezervasyon')).toBe('0')
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByText(/Aynı rezervasyon döndü/)).toBeNull()
+})
+
+it('updates the stock card from zero to one when a sold-out sale has a cancellation', async () => {
+  const full = {...drop, initialStock: 1, available: 0, winningBuyerIds: ['b']}
+  const request = simulate({...report, drop: full, reserved: 1, soldOut: 1,
+    winners: [report.winners[1]]})
+  const cancelled = {...receipt, outcome: 'CANCELLED'}
+  const released = {...full, available: 1, winningBuyerIds: []}
+  request.mockResolvedValueOnce(Response.json(cancelled))
+    .mockResolvedValueOnce(Response.json(released))
+    .mockResolvedValueOnce(Response.json(cancelled, {status: 410}))
+    .mockResolvedValueOnce(Response.json(released))
+  const cancel = await screen.findByRole('button', {name: 'Alıcı #1 rezervasyonunu iptal et'})
+  expect(metric('Güncel stok')).toBe('0 / 1')
+  expect(metric('Aktif rezervasyon')).toBe('1')
+  fireEvent.click(cancel)
+  await screen.findByText(/İptal edildi/)
+  expect(metric('Güncel stok')).toBe('1 / 1')
+  expect(metric('Aktif rezervasyon')).toBe('0')
+  const retry = screen.getByRole('button', {name: /Alıcı #1 için/})
+  fireEvent.click(retry)
+  await waitFor(() => expect(retry.hasAttribute('disabled')).toBe(false))
+  expect(request).toHaveBeenCalledTimes(5)
+  expect(metric('Güncel stok')).toBe('1 / 1')
 })
 
 it('cancels one winner, then verifies the other against the updated sale', async () => {
@@ -63,6 +93,8 @@ it('cancels one winner, then verifies the other against the updated sale', async
   const cancel = await screen.findByRole('button', {name: 'Alıcı #1 rezervasyonunu iptal et'})
   fireEvent.click(cancel)
   await screen.findByText(/İptal edildi.*2 çift/)
+  expect(metric('Güncel stok')).toBe('2 / 3')
+  expect(metric('Aktif rezervasyon')).toBe('1')
   expect(request).toHaveBeenNthCalledWith(2, '/api/drops/sale/reservations/b', expect.objectContaining({method: 'DELETE'}))
   expect(cancel.hasAttribute('disabled')).toBe(true)
   fireEvent.click(screen.getByRole('button', {name: /Alıcı #2 için/}))
@@ -85,6 +117,7 @@ it('rejects a cancellation if the buyer is still active', async () => {
     .mockResolvedValueOnce(Response.json(drop))
   fireEvent.click(await screen.findByRole('button', {name: 'Alıcı #1 rezervasyonunu iptal et'}))
   expect((await screen.findByRole('alert')).textContent).toContain('İptal doğrulanamadı')
+  expect(metric('Güncel stok')).toBe('1 / 3')
 })
 
 it.each([
@@ -122,5 +155,5 @@ it('explains a busy API and allows another attempt', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('Başka bir simülasyon')
   start()
   await screen.findByText('Doğrulanamadı')
-  expect(screen.queryByText('Kazananlar')).toBeNull()
+  expect(screen.queryByRole('heading', {name: /Yarışı kazananlar/})).toBeNull()
 })

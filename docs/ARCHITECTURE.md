@@ -94,7 +94,9 @@ Bu sıra anlaşılır ve tekrarlanabilir. Aynı satışın taleplerini sıraya k
 
 ### Panelde tekrar doğrulaması
 
-Simülasyonun `winners` listesi alıcı, rezervasyon ve bitiş zamanını yarış anında kaydeder. [Panelin API kodu](../web/src/api.ts) tekrar için PUT, iptal için DELETE gönderir. Ardından GET ile satışı yeniden okur. Aktif tekrarda kimliğin, bitişin, stoğun ve kazananların son kontrole göre aynı kaldığını kontrol eder. İptalde ve süre dolumunda alıcının aktif listeden çıktığını ve stok toplamını doğrular. Üstteki sonuç yarışın tamamlandığı ana aittir.
+Simülasyonun `winners` listesi alıcı, rezervasyon ve bitiş zamanını yarış anında kaydeder. [Panelin API kodu](../web/src/api.ts) tekrar için PUT, iptal için DELETE gönderir. Ardından GET ile satışı yeniden okur. Aktif tekrarda kimliğin, bitişin, stoğun ve kazananların son kontrole göre aynı kaldığını kontrol eder. İptalde ve süre dolumunda alıcının aktif listeden çıktığını ve stok toplamını doğrular.
+
+[Results](../web/src/Results.tsx) son doğrulanan satışı saklar. Stok kartı, aktif rezervasyon sayısı ve iptal düğmeleri aynı satış verisini kullanır. Kareler, ilk kazananlar listesi, stok bulamayanların sayısı ve işlem süresi ilk simülasyon raporundan gelir.
 
 Alıcı sayısı `B`, stok `S` olsun. Her alıcının bir kez denediği yeni satışta beklenen başarı sayısı `min(B, S)`. Başarılı alıcı kimlikleri kümesi, kayıtlı alıcılar kümesiyle aynı olmalı. Kalan stok `S - min(B, S)`. Tekrar denemesi içeren testlerde başarılı HTTP yanıtlarını saymak yanıltır. Benzersiz rezervasyonları say.
 

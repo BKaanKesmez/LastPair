@@ -12,8 +12,14 @@ type Props = {
 const localTime = new Intl.DateTimeFormat('tr-TR', { timeStyle: 'medium' })
 type Outcome = Awaited<ReturnType<typeof updateReservation>>['outcome']
 
-function Winners({ report, onUpdating }: { report: Report, onUpdating: Props['onUpdating'] }) {
-  const [drop, setDrop] = useState(report.drop)
+type WinnersProps = {
+  winners: Winner[]
+  drop: Report['drop']
+  onDropChange: (drop: Report['drop']) => void
+  onUpdating: Props['onUpdating']
+}
+
+function Winners({ winners, drop, onDropChange, onUpdating }: WinnersProps) {
   const [busy, setBusy] = useState<{ id: string, action: ReservationAction }>()
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
   const [failure, setFailure] = useState<{ id: string, message: string }>()
@@ -26,7 +32,7 @@ function Winners({ report, onUpdating }: { report: Report, onUpdating: Props['on
     setFailure(undefined)
     try {
       const result = await updateReservation(drop, winner, action)
-      setDrop(result.drop)
+      onDropChange(result.drop)
       setOutcomes(previous => ({ ...previous, [id]: result.outcome }))
     } catch (e) {
       setFailure({ id, message: e instanceof Error ? e.message : 'İşlem başarısız.' })
@@ -38,10 +44,10 @@ function Winners({ report, onUpdating }: { report: Report, onUpdating: Props['on
 
   return (
     <section className="card winners">
-      <h2>Kazananlar <span>{report.winners.length}</span></h2>
+      <h2>Yarışı kazananlar <span>{winners.length}</span></h2>
       <p>Tekrar denemek süreyi uzatmaz. İptal edilen çifti bu satışta başka bir alıcı alabilir.</p>
       <ul>
-        {report.winners.map(winner => (
+        {winners.map(winner => (
           <li key={winner.buyerId}>
             <div className="winner">
               <div>
@@ -77,7 +83,9 @@ function Winners({ report, onUpdating }: { report: Report, onUpdating: Props['on
 }
 
 export default function Results({ report, running, buyers, onUpdating }: Props) {
+  const [updatedDrop, setUpdatedDrop] = useState<Report['drop']>()
   const result = running ? undefined : report
+  const drop = updatedDrop ?? result?.drop
   const count = result?.buyers ?? (Number.isInteger(buyers) && buyers >= 2 && buyers <= 500 ? buyers : 0)
   const numbers = new Set(result?.winners.map(winner => winner.buyerNumber))
   return (
@@ -92,10 +100,10 @@ export default function Results({ report, running, buyers, onUpdating }: Props) 
               : <span className="status">{running ? 'Çalışıyor' : 'Başlamadı'}</span>}
           </div>
         </div>
-        {result && <dl>
-          <div><dt>Rezerve edilen</dt><dd>{result.reserved}</dd></div>
+        {result && drop && <dl>
+          <div><dt>Aktif rezervasyon</dt><dd>{drop.winningBuyerIds.length}</dd></div>
           <div><dt>Stok bulamayan</dt><dd>{result.soldOut}</dd></div>
-          <div><dt>Yarış sonu stoğu</dt><dd>{result.drop.available} <small>/ {result.drop.initialStock}</small></dd></div>
+          <div aria-live="polite" aria-atomic="true"><dt>Güncel stok</dt><dd>{drop.available} <small>/ {drop.initialStock}</small></dd></div>
           <div><dt>İşlem süresi</dt><dd>{result.elapsedMs} <small>ms</small></dd></div>
         </dl>}
         <div className="chart-info row">
@@ -111,7 +119,8 @@ export default function Results({ report, running, buyers, onUpdating }: Props) 
               title={`Alıcı #${i + 1}`} />)}
         </div>
       </section>
-      {result?.verified && <Winners report={result} onUpdating={onUpdating} />}
+      {result?.verified && drop && <Winners winners={result.winners} drop={drop}
+        onDropChange={setUpdatedDrop} onUpdating={onUpdating} />}
     </>
   )
 }
