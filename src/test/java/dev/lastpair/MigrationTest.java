@@ -1,6 +1,7 @@
 package dev.lastpair;
 
 import java.sql.SQLException;
+import java.time.OffsetDateTime;
 import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -67,6 +68,31 @@ class MigrationTest {
         db.sql(insert).params(UUID.randomUUID(), id, UUID.randomUUID()).update();
         assertThrows(DataIntegrityViolationException.class, () ->
                 db.sql(insert).params(UUID.randomUUID(), id, buyer).update());
+    }
+
+    @Test
+    void v3KeepsTheOriginalReservationAndAddsAFiveMinuteDeadline() {
+        migrateTo("2");
+        UUID drop = UUID.randomUUID();
+        UUID reservation = UUID.randomUUID();
+        var time = OffsetDateTime.parse("2026-01-02T10:00:00+03:00");
+        db.sql("INSERT INTO " + drops + " (id, sku, available) VALUES (?, 'LP-01-42', 0)")
+                .param(drop).update();
+        db.sql("INSERT INTO " + reservations + " (id, drop_id, buyer_id, reserved_at) VALUES (?, ?, ?, ?)")
+                .params(reservation, drop, UUID.randomUUID(), time).update();
+
+        migrateTo("3");
+
+        var expiry = db.sql("SELECT expires_at FROM " + reservations
+                + " WHERE id = ? AND drop_id = ? AND status = 'HELD'")
+                .params(reservation, drop).query(OffsetDateTime.class).single();
+        assertEquals(time.plusMinutes(5).toInstant(), expiry.toInstant());
+        assertEquals(0, db.sql("SELECT available FROM " + drops + " WHERE id = ?")
+                .param(drop).query(Integer.class).single());
+        assertThrows(DataIntegrityViolationException.class, () ->
+                db.sql("UPDATE " + reservations + " SET status = 'INVALID'").update());
+        assertThrows(DataIntegrityViolationException.class, () ->
+                db.sql("UPDATE " + reservations + " SET expires_at = reserved_at").update());
     }
 
     @Test

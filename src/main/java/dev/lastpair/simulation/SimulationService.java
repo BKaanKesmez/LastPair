@@ -1,5 +1,6 @@
 package dev.lastpair.simulation;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -30,7 +31,7 @@ public class SimulationService {
         this.inventory = inventory;
     }
 
-    public record Winner(int buyerNumber, UUID buyerId, UUID reservationId) {}
+    public record Winner(int buyerNumber, UUID buyerId, UUID reservationId, Instant expiresAt) {}
     public record Report(Drop drop, int buyers, int reserved, int soldOut,
                          Integer winnerNumber, List<Integer> winnerNumbers,
                          long elapsedMs, boolean verified, List<Winner> winners) {}
@@ -84,7 +85,7 @@ public class SimulationService {
                 if (receipt.outcome() == RESERVED) {
                     reserved++;
                     winnersByBuyer.put(receipt.buyerId(),
-                            new Winner(i + 1, receipt.buyerId(), receipt.reservationId()));
+                            new Winner(i + 1, receipt.buyerId(), receipt.reservationId(), receipt.expiresAt()));
                 }
             }
             long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);

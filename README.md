@@ -2,7 +2,7 @@
 
 Bir mağazada 42 numara üç çift ayakkabı kaldı. Aynı anda 500 farklı kişi almak istediğinde tam üç kişi rezervasyon yapabilmeli. Bir kazanan isteğini tekrarlarsa aynı rezervasyonu almalı ve stok tekrar azalmamalı.
 
-Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arasında seçilebilir. API'ye stok gönderilmezse satış bir çiftle başlar. Yerel panelde üç çift ve 500 alıcı hazır gelir. Sepet, süreli rezervasyon ve ödeme henüz yok.
+Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arasında seçilebilir. API'ye stok gönderilmezse satış bir çiftle başlar. Yerel panelde üç çift ve 500 alıcı hazır gelir. Rezervasyon beş dakika sonra sona erer ve çift yeniden satışa açılır. Sepet, elle iptal ve ödeme henüz yok.
 
 [Ürün kapsamı ve sprint planı](ROADMAP.md) · [Mimari kararlar ve veri modeli](docs/ARCHITECTURE.md)
 
@@ -37,7 +37,7 @@ Paneli H2 ile açmak için proje klasöründe yeni bir PowerShell terminali aç.
 Bu komut `web` klasöründeki bağımlılıkları kilit dosyasından kurar, React ve TypeScript panelini derler ve Spring Boot'u başlatır. İlk kurulumda internet bağlantısı gerekir. `Started LastPairApplication` satırını görünce [yerel paneli aç](http://127.0.0.1:8091/).
 
 1. **Simülasyonu başlat** düğmesine bas. Üç çift ve 500 farklı alıcıyla üç turuncu kare, 497 stok yetersizliği ve sıfır kalan çift görmelisin.
-2. **Kazananlar** listesinden bir alıcı için **İsteği tekrarla** seçeneğini kullan. Panel aynı rezervasyonun döndüğünü ve stok ile kazanan listesinin değişmediğini kontrol eder.
+2. **Kazananlar** listesinden bir alıcı için bitiş saatinden önce **İsteği tekrarla** seçeneğini kullan. Panel aynı rezervasyonun döndüğünü, bitiş saatinin, stok ve kazanan listesinin değişmediğini kontrol eder.
 3. Alıcı sayısını 2, stoğu 3 yapıp tekrar başlat. Bir çift kalır. Kazananın isteğini tekrarladığında hâlâ bir çift kalmalı.
 
 ### Panel geliştirme ve test
@@ -103,20 +103,28 @@ SET available = available - 1
 WHERE id = ? AND available > 0;
 ```
 
-`reserve` önce satış satırını `SELECT ... FOR UPDATE` ile kilitler. Aynı satışta bu alıcıya ait bir kayıt varsa mevcut `reservationId` döner. Yeni alıcı için yukarıdaki sorgu bir satırı değiştirirse rezervasyon eklenir. Sıfır satır değişirse stok tükenmiştir. Stok düşümü ve rezervasyon kaydı tek transaction içinde yapılır. Kayıt başarısız olursa stok geri gelir.
+`reserve` önce satış satırını `SELECT ... FOR UPDATE` ile kilitler ve süresi dolan çiftleri stoğa geri ekler. Aynı satışta bu alıcıya ait bir kayıt varsa mevcut `reservationId` döner. Yeni alıcı için yukarıdaki sorgu bir satırı değiştirirse rezervasyon eklenir. Sıfır satır değişirse stok tükenmiştir. Bu adımlar tek transaction içinde yapılır. Kayıt başarısız olursa tüm değişiklikler geri alınır.
 
 ## API
 
 | Yöntem | Adres | Sonuç |
 | --- | --- | --- |
 | POST | `/api/drops?stock=3` | Satış oluşturur ve 201 döner. |
-| GET | `/api/drops/{id}` | `initialStock`, `available` ve `winningBuyerIds` alanlarını döner. |
-| PUT | `/api/drops/{id}/reservations/{buyerId}` | Başarı ve tekrarı aynı `reservationId` ile 200 döner. Stok bittiyse yeni alıcı 409 alır. |
-| POST | `/api/simulations?buyers=500&stock=3` | 2–500 farklı alıcıyı yarıştırır. `winnerNumbers` yanında `winners` listesinde her kazananın `buyerNumber`, `buyerId` ve `reservationId` değerlerini verir. Başka bir simülasyon çalışıyorsa 429 döner. |
+| GET | `/api/drops/{id}` | Güncel `available` değerini ve yalnızca aktif alıcıların `winningBuyerIds` listesini döner. |
+| PUT | `/api/drops/{id}/reservations/{buyerId}` | İlk başarı ve aktif tekrar için 200 ve `RESERVED` döner. Stok yoksa yeni alıcı 409 ve `SOLD_OUT` alır. Süresi dolan alıcı 410 ve `EXPIRED` alır. |
+| POST | `/api/simulations?buyers=500&stock=3` | 2–500 farklı alıcıyı yarıştırır. `winners` listesinde her kazananın `buyerNumber`, `buyerId`, `reservationId` ve `expiresAt` değerlerini verir. Başka bir simülasyon çalışıyorsa 429 döner. |
 
 Her iki POST adresinde de `stock` isteğe bağlıdır. 1–100 aralığı dışında kalan veya kesirli değerler 400 döner. Tek çiftlik satışlarda `winningBuyerId` ve `winnerNumber` alanları korunur. Çok çiftli satışlarda bu alanlar `null` olur.
 
 Kimlikler UUID biçimindedir. API kimlik doğrulaması yapmaz. Bu sürümü yerelde ve kurgusal verilerle kullan.
+
+### Süre dolumunu dene
+
+Saat 12.00'de ayrılan çift 12.05'te yeniden satışa açılır. 12.04'te tekrarlanan istek aynı `reservationId` ve `expiresAt` değerlerini döndürür. 12.05'te aynı alıcı eski kimliğiyle `EXPIRED` yanıtı alır. Bu satışta o alıcı için ikinci bir rezervasyon açılmaz. Başka bir alıcı çifti ayırabilir.
+
+Kısa bir demo için uygulamayı başlatmadan önce PowerShell'de `$env:RESERVATION_TTL = '15s'` ayarla. [Docker](#docker-ile-başlat) veya [yerel panel](#paneli-çalıştır) adımlarını izle. Bir çift ve iki alıcı seç. Kazananın isteğini bitişten önce ve sonra tekrarla. Panel bitiş saatini yerel saatte gösterir. Üstte yarışın sonucu sabit kalır. Süre dolduktan sonra tekrar düğmesiyle güncel stok bilgisini alırsın.
+
+Yeni terminalde varsayılan süre beş dakikadır. Değişiklik yeni rezervasyonları etkiler. [V3 geçişi](src/main/resources/db/migration/V3__reservation_expiry.sql) eski kayıtların bitişini ilk rezervasyon saatinden beş dakika sonrasına ayarlar. Süresi dolmuş çiftler ilk kontrolde geri gelir.
 
 ### İki istekle tekrar deneyi
 

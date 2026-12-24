@@ -1,6 +1,7 @@
 # LastPair ürün kapsamı ve yol haritası
 
-**16 Aralık 2026 · Planlama taslağı**  
+**24 Aralık 2026 · Sprint 3**
+
 Çalışan sürümün komutları [README](README.md) dosyasında, önerilen teknik kararlar [mimari notlarında](docs/ARCHITECTURE.md). Buradaki sprintler planlanan işleri gösterir.
 
 ## Ürün hangi soruyu yanıtlıyor?
@@ -18,7 +19,7 @@ Bu projede **satış** (drop), belirli bir ürün ve beden için ayrılan sabit 
 | 1:15-2:15 | İlk kazananın ödemesi iki kez bildirilir. İkincinin süresi dolar. Üçüncü hâlâ bekler. | 1 ödenmiş, 1 aktif, 1 satılabilir çift. Tek sipariş oluşur. |
 | 2:15-3:00 | Yeni bir alıcı boşa çıkan çifti alır. Operatör olay sırasını ve metrikleri açar. | 1 ödenmiş, 2 aktif, 0 satılabilir çift. İlk stok hâlâ 3. |
 
-İlk iki satır yerel panelde çalışıyor. Son iki satır için süre yönetimi, ödeme simülasyonu ve gözlemleme aşamaları gerekli. Simülatörün işlem süresini HTTP yük testinin gecikmesi olarak sunma.
+İlk iki satır yerel panelde çalışıyor. Rezervasyonların süresi doluyor ve boşa çıkan çifti başka bir alıcı API üzerinden ayırabiliyor. Ödeme simülasyonu ve olayların panelde takibi henüz hazır değil. Simülatörün işlem süresini HTTP yük testinin gecikmesi olarak sunma.
 
 ## Sürüm sınırları
 
@@ -83,4 +84,12 @@ Tahmin, haftada beş gün ve günde üç saat proje çalışmasıyla toplam **18
 - [x] [React ve TypeScript panelinde](README.md#paneli-çalıştır) alıcı ve stok sayılarını seç, sonucu göster ve kazananın isteğini tekrarla.
 - [x] **LastPair CI #2** çalıştırmasında `React / TypeScript` ve H2 geçti. PostgreSQL işinde Maven Central üst POM indirmesine HTTP 429 döndürdü. Java testleri başlayamadı.
 - [x] [Panel, Spring Boot ve PostgreSQL'i Compose ile başlat](README.md#docker-ile-başlat). Yerel kurulum testinde konteynerler yeniden oluşturulduktan sonra aynı rezervasyon döndü. PostgreSQL'de üç kayıt kaldı.
-- [ ] Sonraki GitHub Actions çalıştırmasında iki Java işi, panel ve yeni `Docker Compose` işinin sonuçlarını doğrula.
+- [x] **LastPair CI #3** çalıştırmasında iki Java işi, panel ve yeni `Docker Compose` işi geçti.
+
+## Sprint 3 çalışma listesi
+
+- [x] Süreli rezervasyon ekle. Varsayılan süre beş dakika. Tekrar isteği bitiş saatini değiştirmiyor.
+- [x] Süresi dolan rezervasyonları sakla ve stoğu bir kez iade et. [Süre testleri](src/test/java/dev/lastpair/ReservationExpiryTest.java) kontrollü saatle tam bitiş anını ve eşzamanlı istekleri sınar.
+- [x] Panelde bitiş saatini göster. Süre dolduktan sonra tekrar isteğinde güncel stoğu bildir.
+- [ ] İptal ekle. Aynı iptal iki kere geldiğinde veya süre dolumuyla yarıştığında stok yalnızca bir artmalı.
+- [ ] Satışın işlem geçmişini ve rezervasyonların güncel durumunu panelde göster.

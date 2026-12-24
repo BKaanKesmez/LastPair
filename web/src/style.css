@@ -110,6 +110,9 @@ ul li:last-child { padding-bottom: 0; }
 code { font: 13px/1.45 ui-monospace, Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
 .winner button { padding: 10px 14px; font-size: 13px; border: 1px solid var(--line); border-radius: 9px; }
 .confirmed { color: #10714e; font-size: 13px; }
+.winner time { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.expired { display: flex; align-items: center; gap: 9px; color: #934208; font-size: 13px; }
+.expired svg { flex: none; width: 16px; height: 16px; }
 [role=alert] { color: #ae2817; }
 p[role=alert] { margin-top: 12px; }
 dialog { border: 0; border-radius: 18px; max-width: min(480px, 91%); padding: 28px; color: inherit; }

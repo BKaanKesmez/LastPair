@@ -39,9 +39,11 @@ public class LastPairController {
     @PutMapping("/drops/{id}/reservations/{buyerId}")
     ResponseEntity<Receipt> reserve(@PathVariable UUID id, @PathVariable UUID buyerId) {
         Receipt receipt = inventory.reserve(id, buyerId);
-        return receipt.outcome() == InventoryService.Outcome.RESERVED
-                ? ResponseEntity.ok(receipt)
-                : ResponseEntity.status(HttpStatus.CONFLICT).body(receipt);
+        return switch (receipt.outcome()) {
+            case RESERVED -> ResponseEntity.ok(receipt);
+            case SOLD_OUT -> ResponseEntity.status(HttpStatus.CONFLICT).body(receipt);
+            case EXPIRED -> ResponseEntity.status(HttpStatus.GONE).body(receipt);
+        };
     }
 
     @PostMapping("/simulations")

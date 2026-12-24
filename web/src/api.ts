@@ -9,6 +9,7 @@ export type Winner = {
   buyerNumber: number
   buyerId: string
   reservationId: string
+  expiresAt: string
 }
 
 export type Report = {
@@ -25,7 +26,8 @@ type Receipt = {
   dropId: string
   buyerId: string
   reservationId: string
-  outcome: 'RESERVED' | 'SOLD_OUT'
+  outcome: 'RESERVED' | 'EXPIRED'
+  expiresAt: string
 }
 
 const problems: Record<number, string> = {
@@ -42,7 +44,7 @@ async function request<T>(path: string, method: 'POST' | 'PUT' | 'GET'): Promise
   } catch {
     throw new Error('API yanıt vermedi. LastPair sunucusunun çalıştığını kontrol et.')
   }
-  if (!response.ok) {
+  if (!response.ok && !(method === 'PUT' && response.status === 410)) {
     throw new Error(problems[response.status] ?? `Sunucu hatası (HTTP ${response.status}). Tekrar dene.`)
   }
   return response.json()
@@ -50,7 +52,8 @@ async function request<T>(path: string, method: 'POST' | 'PUT' | 'GET'): Promise
 
 export async function simulate(stock: number, buyers: number) {
   const report = await request<Report>(`/simulations?buyers=${buyers}&stock=${stock}`, 'POST')
-  if (!report.drop || !Array.isArray(report.winners)) {
+  if (!report.drop || !Array.isArray(report.winners)
+      || report.winners.some(winner => !Number.isFinite(Date.parse(winner.expiresAt)))) {
     throw new Error('Simülasyon yanıtı eksik. Sunucunun güncel sürümünü çalıştır.')
   }
   return report
@@ -60,14 +63,19 @@ export async function retryReservation(drop: Drop, winner: Winner) {
   const sale = '/drops/' + encodeURIComponent(drop.id)
   const receipt = await request<Receipt>(sale + '/reservations/' + encodeURIComponent(winner.buyerId), 'PUT')
   const after = await request<Drop>(sale, 'GET')
-  const sameReservation = receipt.outcome === 'RESERVED' && receipt.dropId === drop.id
+  const sameReservation = receipt.dropId === drop.id && receipt.expiresAt === winner.expiresAt
     && receipt.buyerId === winner.buyerId && receipt.reservationId === winner.reservationId
-  const sameDrop = after.id === drop.id && after.available === drop.available
-    && after.initialStock === drop.initialStock
+  const sameDrop = after.id === drop.id && after.initialStock === drop.initialStock
+  if (sameReservation && sameDrop && receipt.outcome === 'EXPIRED'
+      && !after.winningBuyerIds.includes(winner.buyerId)
+      && after.available + after.winningBuyerIds.length === after.initialStock) {
+    return { outcome: receipt.outcome, available: after.available }
+  }
+  const unchanged = after.available === drop.available
     && after.winningBuyerIds.length === drop.winningBuyerIds.length
     && drop.winningBuyerIds.every(id => after.winningBuyerIds.includes(id))
-  if (!sameReservation || !sameDrop) {
+  if (!sameReservation || !sameDrop || receipt.outcome !== 'RESERVED' || !unchanged) {
     throw new Error('Rezervasyon kimliği, kazananlar veya stok değişti. Tekrar doğrulanamadı.')
   }
-  return receipt
+  return { outcome: receipt.outcome, available: after.available }
 }

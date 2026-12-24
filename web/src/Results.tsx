@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, Check, LoaderCircle, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { Activity, Check, Clock, LoaderCircle, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { retryReservation, type Report, type Winner } from './api'
 
 type Props = {
@@ -9,9 +9,12 @@ type Props = {
   onRetrying: (busy: boolean) => void
 }
 
+const localTime = new Intl.DateTimeFormat('tr-TR', { timeStyle: 'medium' })
+type RetryResult = Awaited<ReturnType<typeof retryReservation>>
+
 function Winners({ report, onRetrying }: { report: Report, onRetrying: Props['onRetrying'] }) {
   const [busy, setBusy] = useState('')
-  const [confirmation, setConfirmation] = useState<Record<string, string>>({})
+  const [confirmation, setConfirmation] = useState<Record<string, RetryResult | undefined>>({})
   const [failure, setFailure] = useState<{ id: string, message: string }>()
 
   async function retry(winner: Winner) {
@@ -20,10 +23,10 @@ function Winners({ report, onRetrying }: { report: Report, onRetrying: Props['on
     setBusy(id)
     onRetrying(true)
     setFailure(undefined)
-    setConfirmation(previous => ({ ...previous, [id]: '' }))
+    setConfirmation(previous => ({ ...previous, [id]: undefined }))
     try {
-      const receipt = await retryReservation(report.drop, winner)
-      setConfirmation(previous => ({ ...previous, [id]: receipt.reservationId }))
+      const result = await retryReservation(report.drop, winner)
+      setConfirmation(previous => ({ ...previous, [id]: result }))
     } catch (e) {
       setFailure({ id, message: e instanceof Error ? e.message : 'Tekrar denemesi başarısız.' })
     } finally {
@@ -35,12 +38,15 @@ function Winners({ report, onRetrying }: { report: Report, onRetrying: Props['on
   return (
     <section className="card winners">
       <h2>Kazananlar <span>{report.winners.length}</span></h2>
-      <p>İsteği tekrar göndererek aynı rezervasyonun korunduğunu kontrol et.</p>
+      <p>İsteği tekrarlayarak rezervasyonu kontrol et. Tekrar denemek süreyi uzatmaz.</p>
       <ul>
         {report.winners.map(winner => (
           <li key={winner.buyerId}>
             <div className="winner">
-              <strong>Alıcı #{winner.buyerNumber}</strong>
+              <div>
+                <strong>Alıcı #{winner.buyerNumber}</strong>
+                <time dateTime={winner.expiresAt}>Bitiş {localTime.format(new Date(winner.expiresAt))}</time>
+              </div>
               <code>{winner.reservationId}</code>
               <button disabled={!!busy} onClick={() => retry(winner)}
                 aria-label={`Alıcı #${winner.buyerNumber} için isteği tekrarla`}>
@@ -48,7 +54,9 @@ function Winners({ report, onRetrying }: { report: Report, onRetrying: Props['on
                 İsteği tekrarla
               </button>
             </div>
-            {confirmation[winner.buyerId] &&
+            {confirmation[winner.buyerId]?.outcome === 'EXPIRED' &&
+              <p className="expired" role="status"><Clock /> Süresi doldu. Son kontrolde {confirmation[winner.buyerId]?.available} çift satışa açıktı.</p>}
+            {confirmation[winner.buyerId]?.outcome === 'RESERVED' &&
               <p className="confirmed" role="status"><Check /> Aynı rezervasyon döndü. Kalan stok değişmedi ({report.drop.available} çift).</p>}
             {failure?.id === winner.buyerId && <p role="alert">{failure.message}</p>}
           </li>
@@ -77,7 +85,7 @@ export default function Results({ report, running, buyers, onRetrying }: Props) 
         {result && <dl>
           <div><dt>Rezerve edilen</dt><dd>{result.reserved}</dd></div>
           <div><dt>Stok bulamayan</dt><dd>{result.soldOut}</dd></div>
-          <div><dt>Kalan stok</dt><dd>{result.drop.available} <small>/ {result.drop.initialStock}</small></dd></div>
+          <div><dt>Yarış sonu stoğu</dt><dd>{result.drop.available} <small>/ {result.drop.initialStock}</small></dd></div>
           <div><dt>İşlem süresi</dt><dd>{result.elapsedMs} <small>ms</small></dd></div>
         </dl>}
         <div className="chart-info row">

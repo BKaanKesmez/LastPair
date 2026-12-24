@@ -3,13 +3,14 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App'
 
 const drop = { id: 'sale', initialStock: 3, available: 1, winningBuyerIds: ['a', 'b'] }
+const expiresAt = '2035-01-01T12:05:00Z'
 const report = {
   buyers: 2, reserved: 2, soldOut: 0, winners: [
-    { buyerNumber: 2, buyerId: 'a', reservationId: 'ticket-a' },
-    { buyerNumber: 1, buyerId: 'b', reservationId: 'ticket-b' },
+    { buyerNumber: 2, buyerId: 'a', reservationId: 'ticket-a', expiresAt },
+    { buyerNumber: 1, buyerId: 'b', reservationId: 'ticket-b', expiresAt },
   ], elapsedMs: 7, verified: true, drop,
 }
-const receipt = { dropId: 'sale', buyerId: 'b', reservationId: 'ticket-b', outcome: 'RESERVED' }
+const receipt = { dropId: 'sale', buyerId: 'b', reservationId: 'ticket-b', outcome: 'RESERVED', expiresAt }
 
 afterEach(() => {
   cleanup()
@@ -40,8 +41,21 @@ it('submits the chosen values and checks the selected winner against the origina
   expect(request).toHaveBeenNthCalledWith(3, '/api/drops/sale', expect.objectContaining({method: 'GET'}))
 })
 
+it('shows the deadline and the current stock after the API confirms expiry', async () => {
+  const request = simulate()
+  request.mockResolvedValueOnce(Response.json({...receipt, outcome: 'EXPIRED'}, {status: 410}))
+    .mockResolvedValueOnce(Response.json({...drop, available: 3, winningBuyerIds: []}))
+  await screen.findByText('Doğrulandı')
+  expect(screen.getAllByRole('time')[0].getAttribute('datetime')).toBe(expiresAt)
+  fireEvent.click(screen.getByRole('button', {name: /Alıcı #1 için/}))
+  await screen.findByText(/Süresi doldu.*3 çift/)
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText(/Aynı rezervasyon döndü/)).toBeNull()
+})
+
 it.each([
   [{...receipt, reservationId: 'another'}, drop],
+  [{...receipt, expiresAt: '2035-01-01T12:10:00Z'}, drop],
   [receipt, {...drop, available: 0}],
   [receipt, {...drop, winningBuyerIds: ['a', 'c']}],
 ])('rejects changes to the original reservation or sale', async (retry, after) => {

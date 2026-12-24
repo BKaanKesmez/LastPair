@@ -9,6 +9,7 @@ test('Compose serves the panel and keeps reservations in PostgreSQL', async (t) 
     ...process.env,
     COMPOSE_PROJECT_NAME: `lastpair-test-${randomUUID()}`,
     DB_PASSWORD: randomBytes(32).toString('hex'),
+    RESERVATION_TTL: '5m',
     APP_PORT: '0',
     DB_PORT: '0',
   }
@@ -40,7 +41,8 @@ test('Compose serves the panel and keeps reservations in PostgreSQL', async (t) 
   assert.match(asset.headers.get('content-type'), /javascript/)
 
   const simulation = await fetch(`${base}/api/simulations?buyers=500&stock=3`, { method: 'POST' })
-  assert.equal(simulation.status, 200)
+  if (!simulation.ok) console.error(compose('logs', '--tail', '100', 'app'))
+  assert.equal(simulation.status, 200, 'Simulation request failed')
   const report = await simulation.json()
   assert.equal(report.verified, true)
   assert.equal(report.buyers, 500)
@@ -58,7 +60,10 @@ test('Compose serves the panel and keeps reservations in PostgreSQL', async (t) 
   const path = `/api/drops/${report.drop.id}/reservations/${winner.buyerId}`
   const retry = await fetch(restarted + path, { method: 'PUT' })
   assert.equal(retry.status, 200)
-  assert.equal((await retry.json()).reservationId, winner.reservationId)
+  const receipt = await retry.json()
+  assert.equal(receipt.reservationId, winner.reservationId)
+  assert.ok(winner.expiresAt)
+  assert.equal(receipt.expiresAt, winner.expiresAt)
   const count = compose('exec', '-T', 'db', 'psql', '-U', 'lastpair', '-d', 'lastpair',
     '-Atc', 'SELECT count(*) FROM reservations')
   assert.equal(count, '3')

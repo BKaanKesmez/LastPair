@@ -103,7 +103,10 @@ class ReservationTest {
                 assertEquals(report.get("drop").get("winningBuyerIds").get(i), winner.get("buyerId"));
                 var retry = call(client, "PUT", path + "/reservations/" + winner.get("buyerId").asString());
                 assertEquals(200, retry.statusCode());
-                assertEquals(winner.get("reservationId"), json.readTree(retry.body()).get("reservationId"));
+                var receipt = json.readTree(retry.body());
+                assertEquals(winner.get("reservationId"), receipt.get("reservationId"));
+                assertTrue(winner.hasNonNull("expiresAt"));
+                assertEquals(winner.get("expiresAt"), receipt.get("expiresAt"));
             }
             assertEquals(report.get("drop"), json.readTree(call(client, "GET", path).body()));
         }
