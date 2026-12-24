@@ -53,6 +53,40 @@ it('shows the deadline and the current stock after the API confirms expiry', asy
   expect(screen.queryByText(/Aynı rezervasyon döndü/)).toBeNull()
 })
 
+it('cancels one winner, then verifies the other against the updated sale', async () => {
+  const request = simulate()
+  const updated = {...drop, available: 2, winningBuyerIds: ['a']}
+  request.mockResolvedValueOnce(Response.json({...receipt, outcome: 'CANCELLED'}))
+    .mockResolvedValueOnce(Response.json(updated))
+    .mockResolvedValueOnce(Response.json({...receipt, buyerId: 'a', reservationId: 'ticket-a'}))
+    .mockResolvedValueOnce(Response.json(updated))
+  const cancel = await screen.findByRole('button', {name: 'Alıcı #1 rezervasyonunu iptal et'})
+  fireEvent.click(cancel)
+  await screen.findByText(/İptal edildi.*2 çift/)
+  expect(request).toHaveBeenNthCalledWith(2, '/api/drops/sale/reservations/b', expect.objectContaining({method: 'DELETE'}))
+  expect(cancel.hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByRole('button', {name: /Alıcı #2 için/}))
+  await screen.findByText(/Aynı rezervasyon döndü.*2 çift/)
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('shows expiry when cancellation reaches the server too late', async () => {
+  const request = simulate()
+  request.mockResolvedValueOnce(Response.json({...receipt, outcome: 'EXPIRED'}, {status: 410}))
+    .mockResolvedValueOnce(Response.json({...drop, available: 3, winningBuyerIds: []}))
+  fireEvent.click(await screen.findByRole('button', {name: 'Alıcı #1 rezervasyonunu iptal et'}))
+  await screen.findByText(/Süresi doldu.*3 çift/)
+  expect(screen.queryByText(/İptal edildi/)).toBeNull()
+})
+
+it('rejects a cancellation if the buyer is still active', async () => {
+  const request = simulate()
+  request.mockResolvedValueOnce(Response.json({...receipt, outcome: 'CANCELLED'}))
+    .mockResolvedValueOnce(Response.json(drop))
+  fireEvent.click(await screen.findByRole('button', {name: 'Alıcı #1 rezervasyonunu iptal et'}))
+  expect((await screen.findByRole('alert')).textContent).toContain('İptal doğrulanamadı')
+})
+
 it.each([
   [{...receipt, reservationId: 'another'}, drop],
   [{...receipt, expiresAt: '2035-01-01T12:10:00Z'}, drop],

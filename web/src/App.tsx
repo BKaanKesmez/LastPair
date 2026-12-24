@@ -65,6 +65,7 @@ function Header() {
           <li>Spring Boot her alıcı için ayrı bir görev başlatır. Bir alıcı en fazla bir çift ayırabilir.</li>
           <li>Kareler alıcıları gösterir. “Doğrulandı” sonucu, kazananların ve kalan stoğun veritabanıyla eşleştiğini belirtir.</li>
           <li>Bir kazananın isteğini tekrar gönder. Panel ilk rezervasyon kimliğini ve satışın son durumunu kontrol eder.</li>
+          <li>Bitişten önce “İptal et” ile çifti stoğa geri ver. Aynı alıcı bu satışta yeniden rezervasyon yapamaz.</li>
         </ol>
         <p>Süre, uygulama içindeki yarışa aittir. Ağ gecikmesini veya ödeme işlemini kapsamaz.</p>
       </dialog>
@@ -78,8 +79,8 @@ export default function App() {
   const [report, setReport] = useState<Report>()
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
-  const [retrying, setRetrying] = useState(false)
-  const busy = running || retrying
+  const [updating, setUpdating] = useState(false)
+  const busy = running || updating
 
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -131,7 +132,7 @@ export default function App() {
           </form>
         </div>
         <Results key={report?.drop.id} report={report} running={running}
-          buyers={Number(buyers)} onRetrying={setRetrying} />
+          buyers={Number(buyers)} onUpdating={setUpdating} />
       </main>
     </>
   )

@@ -8,6 +8,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -36,9 +37,10 @@ public class InventoryService {
 
     public record Drop(UUID id, String sku, int initialStock, int available,
                        UUID winningBuyerId, List<UUID> winningBuyerIds) {}
-    public enum Outcome { RESERVED, SOLD_OUT, EXPIRED }
+    public enum Outcome { RESERVED, SOLD_OUT, EXPIRED, CANCELLED }
     public record Receipt(UUID dropId, UUID buyerId, Outcome outcome, UUID reservationId, Instant expiresAt) {}
     public static class UnknownDrop extends RuntimeException {}
+    public static class UnknownReservation extends RuntimeException {}
     public static class InvalidStock extends RuntimeException {}
 
     public Drop openDrop() {
@@ -87,17 +89,7 @@ public class InventoryService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Receipt reserve(UUID dropId, UUID buyerId) {
         OffsetDateTime now = lockAndExpire(dropId);
-        var existing = db.sql("""
-                SELECT id, status, expires_at FROM reservations WHERE drop_id = ? AND buyer_id = ?
-                """).params(dropId, buyerId).query((row, index) -> {
-                    Outcome outcome = switch (row.getString("status")) {
-                        case "HELD" -> Outcome.RESERVED;
-                        case "EXPIRED" -> Outcome.EXPIRED;
-                        default -> throw new IllegalStateException("Unexpected reservation status");
-                    };
-                    return new Receipt(dropId, buyerId, outcome, row.getObject("id", UUID.class),
-                            row.getObject("expires_at", OffsetDateTime.class).toInstant());
-                }).optional();
+        var existing = findReceipt(dropId, buyerId);
         if (existing.isPresent()) {
             return existing.get();
         }
@@ -122,6 +114,32 @@ public class InventoryService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Receipt cancel(UUID dropId, UUID buyerId) {
+        OffsetDateTime now = lockAndExpire(dropId);
+        int cancelled = db.sql("""
+                UPDATE reservations SET status = 'CANCELLED', cancelled_at = ?
+                WHERE drop_id = ? AND buyer_id = ? AND status = 'HELD'
+                """).params(now, dropId, buyerId).update();
+        restoreStock(dropId, cancelled);
+        return findReceipt(dropId, buyerId).orElseThrow(UnknownReservation::new);
+    }
+
+    private Optional<Receipt> findReceipt(UUID dropId, UUID buyerId) {
+        return db.sql("""
+                SELECT id, status, expires_at FROM reservations WHERE drop_id = ? AND buyer_id = ?
+                """).params(dropId, buyerId).query((row, index) -> {
+                    Outcome outcome = switch (row.getString("status")) {
+                        case "HELD" -> Outcome.RESERVED;
+                        case "EXPIRED" -> Outcome.EXPIRED;
+                        case "CANCELLED" -> Outcome.CANCELLED;
+                        default -> throw new IllegalStateException("Unexpected reservation status");
+                    };
+                    return new Receipt(dropId, buyerId, outcome, row.getObject("id", UUID.class),
+                            row.getObject("expires_at", OffsetDateTime.class).toInstant());
+                }).optional();
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void expireReservations(UUID dropId) {
         lockAndExpire(dropId);
     }
@@ -135,10 +153,14 @@ public class InventoryService {
                 UPDATE reservations SET status = 'EXPIRED'
                 WHERE drop_id = ? AND status = 'HELD' AND expires_at <= ?
                 """).params(dropId, now).update();
-        if (expired > 0) {
-            db.sql("UPDATE drops SET available = available + ? WHERE id = ?")
-                    .params(expired, dropId).update();
-        }
+        restoreStock(dropId, expired);
         return now;
+    }
+
+    private void restoreStock(UUID dropId, int released) {
+        if (released > 0) {
+            db.sql("UPDATE drops SET available = available + ? WHERE id = ?")
+                    .params(released, dropId).update();
+        }
     }
 }

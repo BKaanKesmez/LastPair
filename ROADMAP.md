@@ -88,8 +88,9 @@ Tahmin, haftada beş gün ve günde üç saat proje çalışmasıyla toplam **18
 
 ## Sprint 3 çalışma listesi
 
-- [x] Süreli rezervasyon ekle. Varsayılan süre beş dakika. Tekrar isteği bitiş saatini değiştirmiyor.
+- [x] Süreli rezervasyon ekle. Varsayılan süre yerel Java uygulamasında 15 saniye, Docker Compose ile 5 dakika. Tekrar isteği bitiş saatini değiştirmiyor.
 - [x] Süresi dolan rezervasyonları sakla ve stoğu bir kez iade et. [Süre testleri](src/test/java/dev/lastpair/ReservationExpiryTest.java) kontrollü saatle tam bitiş anını ve eşzamanlı istekleri sınar.
 - [x] Panelde bitiş saatini göster. Süre dolduktan sonra tekrar isteğinde güncel stoğu bildir.
-- [ ] İptal ekle. Aynı iptal iki kere geldiğinde veya süre dolumuyla yarıştığında stok yalnızca bir artmalı.
+- [x] Panelden ve API'den rezervasyonu iptal et. On eşzamanlı iptal stoğu bir kez artırıyor. Tam bitiş anında süre dolumu öncelikli.
+- [ ] Sonraki GitHub Actions çalıştırmasında iki Java işi, panel ve Docker Compose sonuçlarını doğrula. **LastPair CI #4** çalıştırmasında iki Java işi başarısız olmuştu. Yerel testte birimsiz `15` değeriyle yarış sırasında rezervasyonlar sona eriyordu. `15s` ile testler geçti.
 - [ ] Satışın işlem geçmişini ve rezervasyonların güncel durumunu panelde göster.

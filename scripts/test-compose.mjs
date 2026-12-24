@@ -9,7 +9,7 @@ test('Compose serves the panel and keeps reservations in PostgreSQL', async (t) 
     ...process.env,
     COMPOSE_PROJECT_NAME: `lastpair-test-${randomUUID()}`,
     DB_PASSWORD: randomBytes(32).toString('hex'),
-    RESERVATION_TTL: '5m',
+    RESERVATION_TTL: '',
     APP_PORT: '0',
     DB_PORT: '0',
   }
@@ -64,7 +64,21 @@ test('Compose serves the panel and keeps reservations in PostgreSQL', async (t) 
   assert.equal(receipt.reservationId, winner.reservationId)
   assert.ok(winner.expiresAt)
   assert.equal(receipt.expiresAt, winner.expiresAt)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const cancellation = await fetch(restarted + path, { method: 'DELETE' })
+    assert.equal(cancellation.status, 200)
+    const cancelled = await cancellation.json()
+    assert.equal(cancelled.outcome, 'CANCELLED')
+    assert.equal(cancelled.reservationId, winner.reservationId)
+  }
+  const sale = await fetch(`${restarted}/api/drops/${report.drop.id}`)
+  assert.equal(sale.status, 200)
+  const after = await sale.json()
+  assert.equal(after.available, 1)
+  assert.equal(after.winningBuyerIds.length, 2)
+  assert.ok(!after.winningBuyerIds.includes(winner.buyerId))
   const count = compose('exec', '-T', 'db', 'psql', '-U', 'lastpair', '-d', 'lastpair',
-    '-Atc', 'SELECT count(*) FROM reservations')
-  assert.equal(count, '3')
+    '-Atc', `SELECT count(*), count(cancelled_at), count(*) FILTER (WHERE expires_at - reserved_at = INTERVAL '5 minutes')
+             FROM reservations`)
+  assert.equal(count, '3|1|3')
 })

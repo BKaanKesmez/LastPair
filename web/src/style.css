@@ -106,7 +106,9 @@ small { color: var(--muted); font-size: 16px; letter-spacing: normal; font-weigh
 ul { list-style: none; padding: 0; margin-top: 18px; }
 ul li { border-top: 1px solid var(--line); padding: 14px 0; }
 ul li:last-child { padding-bottom: 0; }
-.winner { display: grid; grid-template-columns: 1fr 3fr auto; align-items: center; gap: 8px; font-size: 14px; }
+.winner { display: grid; grid-template-columns: minmax(105px, 1fr) 3fr auto; align-items: center; gap: 8px; font-size: 14px; }
+.winner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.winner .cancel:not(:disabled) { color: #a22a1d; }
 code { font: 13px/1.45 ui-monospace, Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
 .winner button { padding: 10px 14px; font-size: 13px; border: 1px solid var(--line); border-radius: 9px; }
 .confirmed { color: #10714e; font-size: 13px; }
@@ -127,7 +129,7 @@ ol li { margin-bottom: 12px; padding-left: 4px; }
   .card, .product { padding: 22px; }
   .product::after { width: 68%; }
   .winner { grid-template-columns: 1fr auto; }
-  .winner button { grid-area: 1 / 2; }
+  .winner-actions { grid-area: 1 / 2; }
   code { grid-column: 1 / -1; }
 }
 @media (max-width: 700px) {
@@ -146,6 +148,9 @@ ol li { margin-bottom: 12px; padding-left: 4px; }
   h2 { font-size: 17px; gap: 7px; }
   .stepper input { width: 40px; }
   .results, .winners { margin-top: 14px; }
+  .winner { grid-template-columns: 1fr; }
+  .winner-actions { grid-area: auto; }
+  .winner button { flex: 1 0 auto; justify-content: center; padding: 10px; }
   .setting { margin-top: 14px; }
   .grid { grid-template-columns: repeat(25, 1fr); }
   .grid i { height: 8px; border-radius: 2px; }

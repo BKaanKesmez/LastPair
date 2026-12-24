@@ -2,7 +2,7 @@
 
 Bir mağazada 42 numara üç çift ayakkabı kaldı. Aynı anda 500 farklı kişi almak istediğinde tam üç kişi rezervasyon yapabilmeli. Bir kazanan isteğini tekrarlarsa aynı rezervasyonu almalı ve stok tekrar azalmamalı.
 
-Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arasında seçilebilir. API'ye stok gönderilmezse satış bir çiftle başlar. Yerel panelde üç çift ve 500 alıcı hazır gelir. Rezervasyon beş dakika sonra sona erer ve çift yeniden satışa açılır. Sepet, elle iptal ve ödeme henüz yok.
+Her simülasyon yeni bir satış açar. Başlangıç stoğu 1–100 çift arasında seçilebilir. API'ye stok gönderilmezse satış bir çiftle başlar. Panelde üç çift ve 500 alıcı hazır gelir. Rezervasyon iptal edildiğinde veya süresi dolduğunda çift yeniden satışa açılır. Varsayılan süre yerelde **15 saniye**, Docker Compose ile **5 dakika**. Sepet ve ödeme henüz yok.
 
 [Ürün kapsamı ve sprint planı](ROADMAP.md) · [Mimari kararlar ve veri modeli](docs/ARCHITECTURE.md)
 
@@ -38,7 +38,7 @@ Bu komut `web` klasöründeki bağımlılıkları kilit dosyasından kurar, Reac
 
 1. **Simülasyonu başlat** düğmesine bas. Üç çift ve 500 farklı alıcıyla üç turuncu kare, 497 stok yetersizliği ve sıfır kalan çift görmelisin.
 2. **Kazananlar** listesinden bir alıcı için bitiş saatinden önce **İsteği tekrarla** seçeneğini kullan. Panel aynı rezervasyonun döndüğünü, bitiş saatinin, stok ve kazanan listesinin değişmediğini kontrol eder.
-3. Alıcı sayısını 2, stoğu 3 yapıp tekrar başlat. Bir çift kalır. Kazananın isteğini tekrarladığında hâlâ bir çift kalmalı.
+3. Alıcı sayısını 2, stoğu 3 yapıp tekrar başlat. Bir çift kalır. Bitişten önce bir kazanan için **İptal et** düğmesine bas. Güncel stok ikiye çıkar. Aynı alıcının isteğini tekrarla. İptal durumu korunur. Üstteki sayılar yarışın bittiği ana aittir.
 
 ### Panel geliştirme ve test
 
@@ -111,7 +111,8 @@ WHERE id = ? AND available > 0;
 | --- | --- | --- |
 | POST | `/api/drops?stock=3` | Satış oluşturur ve 201 döner. |
 | GET | `/api/drops/{id}` | Güncel `available` değerini ve yalnızca aktif alıcıların `winningBuyerIds` listesini döner. |
-| PUT | `/api/drops/{id}/reservations/{buyerId}` | İlk başarı ve aktif tekrar için 200 ve `RESERVED` döner. Stok yoksa yeni alıcı 409 ve `SOLD_OUT` alır. Süresi dolan alıcı 410 ve `EXPIRED` alır. |
+| PUT | `/api/drops/{id}/reservations/{buyerId}` | İlk başarı ve aktif tekrar için 200 ve `RESERVED` döner. Stok yoksa yeni alıcı 409 ve `SOLD_OUT` alır. Sona eren kayıt için 410 ile `EXPIRED` veya `CANCELLED` döner. |
+| DELETE | `/api/drops/{id}/reservations/{buyerId}` | İptal ve tekrarı aynı kimlikle 200 ve `CANCELLED` döner. Süre dolmuşsa 410 ve `EXPIRED`, satış veya rezervasyon yoksa 404 döner. |
 | POST | `/api/simulations?buyers=500&stock=3` | 2–500 farklı alıcıyı yarıştırır. `winners` listesinde her kazananın `buyerNumber`, `buyerId`, `reservationId` ve `expiresAt` değerlerini verir. Başka bir simülasyon çalışıyorsa 429 döner. |
 
 Her iki POST adresinde de `stock` isteğe bağlıdır. 1–100 aralığı dışında kalan veya kesirli değerler 400 döner. Tek çiftlik satışlarda `winningBuyerId` ve `winnerNumber` alanları korunur. Çok çiftli satışlarda bu alanlar `null` olur.
@@ -120,15 +121,15 @@ Kimlikler UUID biçimindedir. API kimlik doğrulaması yapmaz. Bu sürümü yere
 
 ### Süre dolumunu dene
 
-Saat 12.00'de ayrılan çift 12.05'te yeniden satışa açılır. 12.04'te tekrarlanan istek aynı `reservationId` ve `expiresAt` değerlerini döndürür. 12.05'te aynı alıcı eski kimliğiyle `EXPIRED` yanıtı alır. Bu satışta o alıcı için ikinci bir rezervasyon açılmaz. Başka bir alıcı çifti ayırabilir.
+[Yerel panelde](#paneli-çalıştır) bir çift ve iki alıcı seç. Kazananın isteğini 15 saniye içinde tekrarla. Aynı `reservationId` ve `expiresAt` değerlerini alırsın. Bitiş saatinden sonra tekrar denediğinde `EXPIRED` yanıtı gelir. Bu satışta o alıcı için ikinci bir rezervasyon açılmaz. Başka bir alıcı çifti ayırabilir.
 
-Kısa bir demo için uygulamayı başlatmadan önce PowerShell'de `$env:RESERVATION_TTL = '15s'` ayarla. [Docker](#docker-ile-başlat) veya [yerel panel](#paneli-çalıştır) adımlarını izle. Bir çift ve iki alıcı seç. Kazananın isteğini bitişten önce ve sonra tekrarla. Panel bitiş saatini yerel saatte gösterir. Üstte yarışın sonucu sabit kalır. Süre dolduktan sonra tekrar düğmesiyle güncel stok bilgisini alırsın.
+Süreyi değiştirmek için başlatmadan önce PowerShell'de örneğin `$env:RESERVATION_TTL = '30s'` ayarla. Bu değer [yerel ayarın](src/main/resources/application.properties) ve [Compose ayarının](compose.yaml) önüne geçer. Birimi mutlaka yaz. `15s` 15 saniye, `15` ise 15 milisaniye anlamına gelir. Süre yarıştan kısa olursa aynı çift simülasyon sırasında yeniden satışa açılabilir.
 
-Yeni terminalde varsayılan süre beş dakikadır. Değişiklik yeni rezervasyonları etkiler. [V3 geçişi](src/main/resources/db/migration/V3__reservation_expiry.sql) eski kayıtların bitişini ilk rezervasyon saatinden beş dakika sonrasına ayarlar. Süresi dolmuş çiftler ilk kontrolde geri gelir.
+Değişiklik yalnızca yeni rezervasyonları etkiler. [V3 geçişi](src/main/resources/db/migration/V3__reservation_expiry.sql) daha eski kayıtların bitişini ilk rezervasyon saatinden beş dakika sonrasına ayarlar. Süresi dolmuş çiftler ilk kontrolde geri gelir.
 
-### İki istekle tekrar deneyi
+### Rezervasyon ve iptal tekrarı
 
-API açıkken bu bloğu PowerShell'e yapıştır. Aynı alıcı iki kez `RESERVED` ve aynı `reservationId` değerini alır. Son sorguda iki çift kalır.
+API açıkken bu bloğu PowerShell'e yapıştır. Aynı alıcı iki kez `RESERVED`, sonra iki kez `CANCELLED` alır. Dört yanıtta da aynı `reservationId` vardır. Stok önce ikiye düşer, sonra yalnızca bir kez artıp üçe döner.
 
 ```powershell
 $api = 'http://127.0.0.1:8091/api'
@@ -137,6 +138,9 @@ $buyer = [guid]::NewGuid()
 $uri = "$api/drops/$($drop.id)/reservations/$buyer"
 Invoke-RestMethod -Method Put -Uri $uri
 Invoke-RestMethod -Method Put -Uri $uri
+Invoke-RestMethod -Uri "$api/drops/$($drop.id)"
+Invoke-RestMethod -Method Delete -Uri $uri
+Invoke-RestMethod -Method Delete -Uri $uri
 Invoke-RestMethod -Uri "$api/drops/$($drop.id)"
 ```
 
@@ -184,7 +188,7 @@ Panel ve iki Java işi geçince `Docker Compose` işi [kurulum testini](scripts/
 node --test scripts/test-compose.mjs
 ```
 
-Test geçici bir parola, ayrı bir veri birimi ve boş portlar kullanır. Panelin JavaScript dosyasını HTTP üzerinden ister ve üç çift için 500 sanal alıcıyı yarıştırır. İki konteyneri yeniden oluşturduktan sonra bir kazananın isteğini tekrarlar. Aynı rezervasyon kimliğini ve PostgreSQL'de tam üç kayıt olduğunu doğrular. Sonunda kendi konteynerlerini, yerel uygulama imajını ve test birimini kaldırır.
+Test geçici bir parola, ayrı bir veri birimi ve boş portlar kullanır. Panelin JavaScript dosyasını HTTP üzerinden ister ve üç çift için 500 sanal alıcıyı yarıştırır. İki konteyneri yeniden oluşturduktan sonra bir kazananın isteğini tekrarlar. Aynı kimliği ve bitişi doğrular. İki iptalin ardından bir çiftin satışa açıldığını ve PostgreSQL'de üç kaydın korunduğunu kontrol eder. Sonunda kendi konteynerlerini, yerel uygulama imajını ve test birimini kaldırır.
 
 Bir test başarısızsa **Actions → LastPair CI** altında ilgili çalıştırmayı aç. Hata veren işte **Build and test** adımını incele. Üretilen Surefire raporlarını **Artifacts** bölümünden yedi gün boyunca indirebilirsin. Yerelde aynı raporlar `target/surefire-reports/` klasöründedir.
 

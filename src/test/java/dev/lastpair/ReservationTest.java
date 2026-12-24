@@ -262,6 +262,49 @@ class ReservationTest {
     }
 
     @Test
+    void duplicateCancellationReturnsOnePairAndPreservesTheOriginalReceipt() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var drop = inventory.openDrop(3);
+            UUID buyer = UUID.randomUUID();
+            UUID other = UUID.randomUUID();
+            var original = inventory.reserve(drop.id(), buyer);
+            inventory.reserve(drop.id(), other);
+            String path = "/api/drops/" + drop.id() + "/reservations/" + buyer;
+
+            var cancelled = call(client, "DELETE", path);
+            assertEquals(200, cancelled.statusCode());
+            var body = json.readTree(cancelled.body());
+            assertEquals("CANCELLED", body.get("outcome").asString());
+            assertEquals(original.reservationId().toString(), body.get("reservationId").asString());
+            var repeated = call(client, "DELETE", path);
+            assertEquals(200, repeated.statusCode());
+            assertEquals(cancelled.body(), repeated.body());
+            var retry = call(client, "PUT", path);
+            assertEquals(410, retry.statusCode());
+            assertEquals(cancelled.body(), retry.body());
+            assertEquals(2, inventory.find(drop.id()).available());
+            assertEquals(List.of(other), inventory.find(drop.id()).winningBuyerIds());
+            assertEquals(2, reservations(drop.id()));
+            assertEquals(RESERVED, inventory.reserve(drop.id(), UUID.randomUUID()).outcome());
+        }
+    }
+
+    @Test
+    void unknownReservationOrDropCannotChangeStock() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var drop = inventory.openDrop();
+            var buyer = UUID.randomUUID();
+            inventory.reserve(drop.id(), buyer);
+            assertEquals(404, call(client, "DELETE", "/api/drops/" + drop.id()
+                    + "/reservations/" + UUID.randomUUID()).statusCode());
+            assertEquals(404, call(client, "DELETE", "/api/drops/" + UUID.randomUUID()
+                    + "/reservations/" + buyer).statusCode());
+            assertEquals(0, inventory.find(drop.id()).available());
+            assertEquals(buyer, inventory.find(drop.id()).winningBuyerId());
+        }
+    }
+
+    @Test
     void httpValidatesStockForDropsAndSimulations() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             for (String stock : List.of("0", "-1", "101", "1.5", "oops")) {

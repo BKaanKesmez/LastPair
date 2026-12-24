@@ -96,6 +96,30 @@ class MigrationTest {
     }
 
     @Test
+    void v4PreservesExistingStatesAndRequiresACancellationTime() {
+        migrateTo("3");
+        var drop = UUID.randomUUID();
+        var start = OffsetDateTime.parse("2026-12-01T12:00:00Z");
+        db.sql("INSERT INTO " + drops + " (id, sku, available) VALUES (?, 'LP-01-42', 0)")
+                .param(drop).update();
+        for (String status : new String[]{"HELD", "EXPIRED"}) {
+            db.sql("INSERT INTO " + reservations
+                    + " (id, drop_id, buyer_id, status, reserved_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+                    .params(UUID.randomUUID(), drop, UUID.randomUUID(), status, start, start.plusMinutes(5)).update();
+        }
+        migrateTo("4");
+        assertEquals(2, db.sql("SELECT count(*) FROM " + reservations + " WHERE cancelled_at IS NULL")
+                .query(Integer.class).single());
+        String update = "UPDATE " + reservations + " SET status = 'CANCELLED', cancelled_at = ? WHERE status = 'HELD'";
+        assertThrows(DataIntegrityViolationException.class, () -> db.sql(update).param(start.plusMinutes(5)).update());
+        assertThrows(DataIntegrityViolationException.class, () -> db.sql("UPDATE " + reservations
+                + " SET status = 'CANCELLED' WHERE status = 'HELD'").update());
+        assertEquals(1, db.sql(update).param(start.plusMinutes(1)).update());
+        assertEquals(1, db.sql("SELECT count(*) FROM " + reservations + " WHERE status = 'EXPIRED'")
+                .query(Integer.class).single());
+    }
+
+    @Test
     void migrationPreservesOpenAndReservedV1Drops() {
         migrateTo("1");
         UUID open = UUID.randomUUID();

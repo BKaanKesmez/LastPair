@@ -6,6 +6,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -32,6 +33,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
+import static dev.lastpair.inventory.InventoryService.Outcome.CANCELLED;
+import static dev.lastpair.inventory.InventoryService.Outcome.EXPIRED;
 import static dev.lastpair.inventory.InventoryService.Outcome.RESERVED;
 import static dev.lastpair.inventory.InventoryService.Outcome.SOLD_OUT;
 import static org.junit.jupiter.api.Assertions.*;
@@ -165,6 +168,63 @@ class ReservationExpiryTest {
         assertEquals(List.of("EXPIRED", "HELD"), db.sql("""
                 SELECT status FROM reservations WHERE drop_id = ? ORDER BY reserved_at
                 """).param(drop.id()).query(String.class).list());
+    }
+
+    @Test
+    void tenCancellationsReleaseOnePairAndLaterRetriesKeepTheOriginalDecision() throws Exception {
+        var drop = inventory.openDrop();
+        var original = inventory.reserve(drop.id(), UUID.randomUUID());
+        clock.now = DEADLINE.minusMillis(1);
+        var firstCancellation = clock.now;
+        var start = new CyclicBarrier(10);
+        var attempts = new ArrayList<Future<InventoryService.Receipt>>();
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 10; i++) {
+                attempts.add(workers.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return inventory.cancel(drop.id(), original.buyerId());
+                }));
+            }
+            for (var attempt : attempts) {
+                var receipt = attempt.get();
+                assertEquals(CANCELLED, receipt.outcome());
+                assertEquals(original.reservationId(), receipt.reservationId());
+            }
+        }
+        assertEquals(drop, inventory.find(drop.id()));
+        var next = inventory.reserve(drop.id(), UUID.randomUUID());
+        clock.now = DEADLINE;
+        inventory.expireReservations(drop.id());
+        assertEquals(CANCELLED, inventory.cancel(drop.id(), original.buyerId()).outcome());
+        assertEquals(firstCancellation, db.sql("SELECT cancelled_at FROM reservations WHERE id = ?")
+                .param(original.reservationId()).query(OffsetDateTime.class).single().toInstant());
+        assertEquals(0, inventory.find(drop.id()).available());
+        assertEquals(next.buyerId(), inventory.find(drop.id()).winningBuyerId());
+    }
+
+    @Test
+    void expiryWinsWhenCancellationAndTheJobMeetAtTheDeadline() throws Exception {
+        var drop = inventory.openDrop();
+        var original = inventory.reserve(drop.id(), UUID.randomUUID());
+        clock.now = DEADLINE;
+        var start = new CyclicBarrier(2);
+        try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var expiry = workers.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                inventory.expireReservations(drop.id());
+                return null;
+            });
+            var cancellation = workers.submit(() -> {
+                start.await(10, TimeUnit.SECONDS);
+                return inventory.cancel(drop.id(), original.buyerId());
+            });
+            expiry.get();
+            assertEquals(EXPIRED, cancellation.get().outcome());
+        }
+        assertEquals(drop, inventory.find(drop.id()));
+        assertEquals(EXPIRED, inventory.cancel(drop.id(), original.buyerId()).outcome());
+        assertEquals(1, db.sql("SELECT count(*) FROM reservations WHERE id = ? AND status = 'EXPIRED' AND cancelled_at IS NULL")
+                .param(original.reservationId()).query(Integer.class).single());
     }
 
     @Test

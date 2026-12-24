@@ -8,6 +8,7 @@
 | --- | --- |
 | [V2 şeması](../src/main/resources/db/migration/V2__multiple_pairs_per_drop.sql) | Bir satışta 1–100 çift bulunabilir. Aynı satış ve alıcı için en fazla bir rezervasyon saklanır. |
 | [V3 şeması](../src/main/resources/db/migration/V3__reservation_expiry.sql) | Rezervasyon durumunu ve bitiş zamanını saklar. Eski kayıtlarda bitiş, ilk rezervasyon zamanından beş dakika sonradır. |
+| [V4 şeması](../src/main/resources/db/migration/V4__reservation_cancellation.sql) | `CANCELLED` durumunu ve iptal anını ekler. Aktif ve süresi dolmuş kayıtlarda `cancelled_at` boş kalır. |
 | [InventoryService](../src/main/java/dev/lastpair/inventory/InventoryService.java) | `reserve` ve `find` önce süreleri kontrol eder. Aktif alıcılar ve kullanılabilir stok aynı işlemde okunur. |
 | [ReservationExpiryJob](../src/main/java/dev/lastpair/inventory/ReservationExpiryJob.java) | Her beş saniyede bir süresi dolan rezervasyonları arar. Her satış için ayrı işlem açılır. |
 | [SimulationService](../src/main/java/dev/lastpair/simulation/SimulationService.java) | Başarı sayısını, kalan stoğu ve kazananların kimliklerini veritabanıyla karşılaştırır. |
@@ -65,7 +66,7 @@ flowchart LR
 | Tablo | Alanlar ve kısıtlar |
 | --- | --- |
 | `drops` | `id` birincil anahtar. `sku`, `initial_stock`, `available`, `created_at`. Başlangıç stoğu 1-100 arasında, kalan stok 0 ile başlangıç stoğu arasında. |
-| `reservations` | `id` birincil anahtar. `drop_id` dış anahtar, `buyer_id`, `reserved_at`, `expires_at` ve `status`. Aynı satış ve alıcı için `UNIQUE(drop_id, buyer_id)`. Bitiş zamanı başlangıçtan sonra olmalı. |
+| `reservations` | `id` birincil anahtar. `drop_id` dış anahtar, `buyer_id`, `reserved_at`, `expires_at`, `cancelled_at` ve `status`. Aynı satış ve alıcı için `UNIQUE(drop_id, buyer_id)`. Bitiş zamanı başlangıçtan sonra olmalı. |
 
 `find` içindeki `LEFT JOIN` yalnızca `HELD` kayıtlarını eşleştirir. Bu koşul `ON` içinde olduğu için aktif rezervasyonu kalmayan bir satış da boş `winningBuyerIds` listesiyle gelir.
 
@@ -86,13 +87,14 @@ Bu sıra anlaşılır ve tekrarlanabilir. Aynı satışın taleplerini sıraya k
 | İstek | Davranış |
 | --- | --- |
 | `POST /api/drops?stock=3` | Stok verilmezse 1. Yanıt 201, yeni `initialStock` alanı ve `available`. |
-| `PUT /api/drops/{id}/reservations/{buyerId}` | Aktif kayıt 200, süresi dolan kayıt 410 döner. İkisinde de ilk `reservationId` ve `expiresAt` korunur. Yeni alıcı için stok yoksa 409. |
+| `PUT /api/drops/{id}/reservations/{buyerId}` | Aktif kayıt 200, süresi dolan veya iptal edilen kayıt 410 döner. İlk `reservationId` ve `expiresAt` korunur. Yeni alıcı için stok yoksa 409. |
+| `DELETE /api/drops/{id}/reservations/{buyerId}` | İlk iptal ve tekrarları 200 ile `CANCELLED`, süresi dolan kayıt 410 ile `EXPIRED` döner. Bilinmeyen satış veya rezervasyon için 404. |
 | `GET /api/drops/{id}` | `winningBuyerIds` listesi eklenir. Tek çiftlik satışta eski `winningBuyerId` alanı korunur. Çok çiftli satışta bu alan null olur. |
 | `POST /api/simulations?buyers=500&stock=3` | 2-500 farklı alıcı, 1-100 çift. `winnerNumbers` listesi eklenir. Tek çiftte eski `winnerNumber` korunur. Çok çiftte tekil alan null olur. |
 
 ### Panelde tekrar doğrulaması
 
-Simülasyonun `winners` listesi alıcı, rezervasyon ve bitiş zamanını yarış anında kaydeder. [Panelin API kodu](../web/src/api.ts) aynı alıcı için PUT gönderir, ardından GET ile satışı yeniden okur. Aktif tekrarda kimliğin, bitişin, stoğun ve kazananların aynı kaldığını kontrol eder. Süre dolmuşsa alıcının aktif listeden çıktığını ve stok toplamını doğrular. Üstteki sonuç yarışın tamamlandığı ana aittir.
+Simülasyonun `winners` listesi alıcı, rezervasyon ve bitiş zamanını yarış anında kaydeder. [Panelin API kodu](../web/src/api.ts) tekrar için PUT, iptal için DELETE gönderir. Ardından GET ile satışı yeniden okur. Aktif tekrarda kimliğin, bitişin, stoğun ve kazananların son kontrole göre aynı kaldığını kontrol eder. İptalde ve süre dolumunda alıcının aktif listeden çıktığını ve stok toplamını doğrular. Üstteki sonuç yarışın tamamlandığı ana aittir.
 
 Alıcı sayısı `B`, stok `S` olsun. Her alıcının bir kez denediği yeni satışta beklenen başarı sayısı `min(B, S)`. Başarılı alıcı kimlikleri kümesi, kayıtlı alıcılar kümesiyle aynı olmalı. Kalan stok `S - min(B, S)`. Tekrar denemesi içeren testlerde başarılı HTTP yanıtlarını saymak yanıltır. Benzersiz rezervasyonları say.
 
@@ -100,15 +102,21 @@ Alıcı sayısı `B`, stok `S` olsun. Her alıcının bir kez denediği yeni sat
 
 ### Çalışan süre kontrolü
 
-Varsayılan süre beş dakikadır. Yeni rezervasyonlar için `RESERVATION_TTL` ile değiştirilebilir. Uygulama başlangıç ve bitişi UTC olarak kaydeder. Yeniden başlatma süreyi uzatmaz. [Süre testlerinde](../src/test/java/dev/lastpair/ReservationExpiryTest.java) uygulamaya verilen `Clock` ile zamanı ileri alırız.
+Varsayılan süre yerel Java uygulamasında 15 saniye, Docker Compose ile 5 dakikadır. Yeni rezervasyonlar için `RESERVATION_TTL` ile değiştirilebilir. Uygulama başlangıç ve bitişi UTC olarak kaydeder. Yeniden başlatma süreyi uzatmaz. [Süre testlerinde](../src/test/java/dev/lastpair/ReservationExpiryTest.java) uygulamaya verilen `Clock` ile zamanı ileri alırız.
 
 `lockAndExpire` satış satırını kilitler ve o andaki saati okur. `status = 'HELD' AND expires_at <= ?` koşulunu sağlayan satırları `EXPIRED` yapar. Örneğin iki satır değişirse stok iki artar. İkinci kontrol aynı satırlarda sıfır değişiklik görür. Durum ve stok aynı işlemde kaydedilir.
 
-Arka plan görevi çalışmasa bile GET veya PUT isteği bu kontrolü yapar. Böylece yeni alıcı tam bitiş anında çifti alabilir. Bunun maliyeti satış sorgularının da aynı satır kilidini beklemesidir. Güncel stok denklemi **başlangıç stoğu = satılabilir çiftler + aktif rezervasyonlar**.
+Arka plan görevi çalışmasa bile GET, PUT veya DELETE isteği bu kontrolü yapar. Böylece yeni alıcı tam bitiş anında çifti alabilir. Bunun maliyeti satış sorgularının da aynı satır kilidini beklemesidir. Güncel stok denklemi **başlangıç stoğu = satılabilir çiftler + aktif rezervasyonlar**.
 
-### Hedeflenen iptal ve ödeme akışı
+### Çalışan iptal akışı
 
-Bugün `HELD` ve `EXPIRED` durumları çalışıyor. `CANCELLED` ve `PAID` ileride eklenecek.
+`cancel` aynı satış kilidini alır ve önce süreleri kontrol eder. Ardından yalnızca ilgili alıcının `HELD` kaydını `CANCELLED` yapar. `restoreStock` değişen satır sayısı kadar çifti aynı işlemde stoğa ekler. Tekrar isteğinde değişen satır sayısı sıfırdır. Böylece ilk iptal zamanı ve iade edilen stok korunur.
+
+İptal ve süre dolumu aynı anda gelirse karar kilit alındıktan sonraki saate bağlıdır. Tam bitiş anında kayıt `EXPIRED` olur ve iptal işlemi onu değiştiremez. İptal edilen alıcı aynı satışta yeniden hak kazanamaz. Başka bir alıcı boşalan çifti ayırabilir.
+
+### Hedeflenen ödeme akışı
+
+Bugün `HELD`, `EXPIRED` ve `CANCELLED` durumları çalışıyor. Ödeme bildirimleri ve `PAID` henüz geliştirilmedi.
 
 | Başlangıç | Olay | Son durum | Stok değişimi |
 | --- | --- | --- | --- |

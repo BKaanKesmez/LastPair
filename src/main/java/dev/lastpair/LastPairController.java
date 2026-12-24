@@ -42,8 +42,16 @@ public class LastPairController {
         return switch (receipt.outcome()) {
             case RESERVED -> ResponseEntity.ok(receipt);
             case SOLD_OUT -> ResponseEntity.status(HttpStatus.CONFLICT).body(receipt);
-            case EXPIRED -> ResponseEntity.status(HttpStatus.GONE).body(receipt);
+            case EXPIRED, CANCELLED -> ResponseEntity.status(HttpStatus.GONE).body(receipt);
         };
+    }
+
+    @DeleteMapping("/drops/{id}/reservations/{buyerId}")
+    ResponseEntity<Receipt> cancel(@PathVariable UUID id, @PathVariable UUID buyerId) {
+        Receipt receipt = inventory.cancel(id, buyerId);
+        return receipt.outcome() == InventoryService.Outcome.EXPIRED
+                ? ResponseEntity.status(HttpStatus.GONE).body(receipt)
+                : ResponseEntity.ok(receipt);
     }
 
     @PostMapping("/simulations")
@@ -55,6 +63,11 @@ public class LastPairController {
     @ExceptionHandler(InventoryService.UnknownDrop.class)
     ProblemDetail missing() {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Drop not found");
+    }
+
+    @ExceptionHandler(InventoryService.UnknownReservation.class)
+    ProblemDetail missingReservation() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Reservation not found");
     }
 
     @ExceptionHandler(InventoryService.InvalidStock.class)

@@ -1,44 +1,45 @@
 import { useState } from 'react'
-import { Activity, Check, Clock, LoaderCircle, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react'
-import { retryReservation, type Report, type Winner } from './api'
+import { Activity, Check, Clock, LoaderCircle, RotateCcw, ShieldCheck, TriangleAlert, CircleX } from 'lucide-react'
+import { updateReservation, type Report, type ReservationAction, type Winner } from './api'
 
 type Props = {
   report?: Report
   running: boolean
   buyers: number
-  onRetrying: (busy: boolean) => void
+  onUpdating: (busy: boolean) => void
 }
 
 const localTime = new Intl.DateTimeFormat('tr-TR', { timeStyle: 'medium' })
-type RetryResult = Awaited<ReturnType<typeof retryReservation>>
+type Outcome = Awaited<ReturnType<typeof updateReservation>>['outcome']
 
-function Winners({ report, onRetrying }: { report: Report, onRetrying: Props['onRetrying'] }) {
-  const [busy, setBusy] = useState('')
-  const [confirmation, setConfirmation] = useState<Record<string, RetryResult | undefined>>({})
+function Winners({ report, onUpdating }: { report: Report, onUpdating: Props['onUpdating'] }) {
+  const [drop, setDrop] = useState(report.drop)
+  const [busy, setBusy] = useState<{ id: string, action: ReservationAction }>()
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({})
   const [failure, setFailure] = useState<{ id: string, message: string }>()
 
-  async function retry(winner: Winner) {
+  async function submit(winner: Winner, action: ReservationAction) {
     if (busy) return
     const id = winner.buyerId
-    setBusy(id)
-    onRetrying(true)
+    setBusy({ id, action })
+    onUpdating(true)
     setFailure(undefined)
-    setConfirmation(previous => ({ ...previous, [id]: undefined }))
     try {
-      const result = await retryReservation(report.drop, winner)
-      setConfirmation(previous => ({ ...previous, [id]: result }))
+      const result = await updateReservation(drop, winner, action)
+      setDrop(result.drop)
+      setOutcomes(previous => ({ ...previous, [id]: result.outcome }))
     } catch (e) {
-      setFailure({ id, message: e instanceof Error ? e.message : 'Tekrar denemesi başarısız.' })
+      setFailure({ id, message: e instanceof Error ? e.message : 'İşlem başarısız.' })
     } finally {
-      setBusy('')
-      onRetrying(false)
+      setBusy(undefined)
+      onUpdating(false)
     }
   }
 
   return (
     <section className="card winners">
       <h2>Kazananlar <span>{report.winners.length}</span></h2>
-      <p>İsteği tekrarlayarak rezervasyonu kontrol et. Tekrar denemek süreyi uzatmaz.</p>
+      <p>Tekrar denemek süreyi uzatmaz. İptal edilen çifti bu satışta başka bir alıcı alabilir.</p>
       <ul>
         {report.winners.map(winner => (
           <li key={winner.buyerId}>
@@ -48,16 +49,25 @@ function Winners({ report, onRetrying }: { report: Report, onRetrying: Props['on
                 <time dateTime={winner.expiresAt}>Bitiş {localTime.format(new Date(winner.expiresAt))}</time>
               </div>
               <code>{winner.reservationId}</code>
-              <button disabled={!!busy} onClick={() => retry(winner)}
-                aria-label={`Alıcı #${winner.buyerNumber} için isteği tekrarla`}>
-                {busy === winner.buyerId ? <LoaderCircle className="spin" /> : <RotateCcw />}
-                İsteği tekrarla
-              </button>
+              <div className="winner-actions">
+                <button disabled={!!busy} onClick={() => submit(winner, 'retry')}
+                  aria-label={`Alıcı #${winner.buyerNumber} için isteği tekrarla`}>
+                  {busy?.id === winner.buyerId && busy.action === 'retry' ? <LoaderCircle className="spin" /> : <RotateCcw />}
+                  İsteği tekrarla
+                </button>
+                <button className="cancel" disabled={!!busy || !drop.winningBuyerIds.includes(winner.buyerId)}
+                  onClick={() => submit(winner, 'cancel')} aria-label={`Alıcı #${winner.buyerNumber} rezervasyonunu iptal et`}>
+                  {busy?.id === winner.buyerId && busy.action === 'cancel' ? <LoaderCircle className="spin" /> : <CircleX />}
+                  İptal et
+                </button>
+              </div>
             </div>
-            {confirmation[winner.buyerId]?.outcome === 'EXPIRED' &&
-              <p className="expired" role="status"><Clock /> Süresi doldu. Son kontrolde {confirmation[winner.buyerId]?.available} çift satışa açıktı.</p>}
-            {confirmation[winner.buyerId]?.outcome === 'RESERVED' &&
-              <p className="confirmed" role="status"><Check /> Aynı rezervasyon döndü. Kalan stok değişmedi ({report.drop.available} çift).</p>}
+            {outcomes[winner.buyerId] === 'CANCELLED' &&
+              <p className="expired" role="status"><CircleX /> İptal edildi. Son kontrolde {drop.available} çift satışa açıktı.</p>}
+            {outcomes[winner.buyerId] === 'EXPIRED' &&
+              <p className="expired" role="status"><Clock /> Süresi doldu. Son kontrolde {drop.available} çift satışa açıktı.</p>}
+            {outcomes[winner.buyerId] === 'RESERVED' && drop.winningBuyerIds.includes(winner.buyerId) &&
+              <p className="confirmed" role="status"><Check /> Aynı rezervasyon döndü. Son kontrolde {drop.available} çift satışa açıktı.</p>}
             {failure?.id === winner.buyerId && <p role="alert">{failure.message}</p>}
           </li>
         ))}
@@ -66,7 +76,7 @@ function Winners({ report, onRetrying }: { report: Report, onRetrying: Props['on
   )
 }
 
-export default function Results({ report, running, buyers, onRetrying }: Props) {
+export default function Results({ report, running, buyers, onUpdating }: Props) {
   const result = running ? undefined : report
   const count = result?.buyers ?? (Number.isInteger(buyers) && buyers >= 2 && buyers <= 500 ? buyers : 0)
   const numbers = new Set(result?.winners.map(winner => winner.buyerNumber))
@@ -101,7 +111,7 @@ export default function Results({ report, running, buyers, onRetrying }: Props) 
               title={`Alıcı #${i + 1}`} />)}
         </div>
       </section>
-      {result?.verified && <Winners report={result} onRetrying={onRetrying} />}
+      {result?.verified && <Winners report={result} onUpdating={onUpdating} />}
     </>
   )
 }
